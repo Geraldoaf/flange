@@ -1,0 +1,22 @@
+# Build directories
+build/
+build-*/
+cmake-build-*/
+
+# Compiled objects and libraries
+*.o
+*.obj
+*.a
+*.so
+*.so.*
+*.dylib
+*.dll
+*.spv
+
+# Tooling and IDE files
+.cache/
+compile_commands.json
+.vscode/
+.idea/
+*~
+.DS_Store

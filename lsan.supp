@@ -1,0 +1,5 @@
+# Supressões do LeakSanitizer para caches globais de bibliotecas do sistema
+leak:libdbus-1.so
+leak:libwayland-client.so
+leak:libvulkan_
+leak:libnvidia-
