@@ -384,13 +384,13 @@ int main(void) {
                     }
                     break;
                 case FLANGE_EVENT_KEY_DOWN:
-                    if (ev.keysym == 27u) { /* ESC */
+                    if (ev.keysym == 27u) {
                         app.quit = true;
-                    } else if (ev.keysym == 8u) { /* Backspace */
+                    } else if (ev.keysym == 8u) {
                         utf8_backspace(&app);
-                    } else if (ev.scancode == 80u) { /* Left arrow */
+                    } else if (ev.scancode == 80u) {
                         app.cursor_byte = utf8_prev(app.edit_buf, app.cursor_byte);
-                    } else if (ev.scancode == 79u) { /* Right arrow */
+                    } else if (ev.scancode == 79u) {
                         app.cursor_byte = utf8_next(app.edit_buf, (uint32_t)app.edit_len,
                                                     app.cursor_byte);
                     }
@@ -415,7 +415,6 @@ int main(void) {
             flange_request_redraw(ctx);
         }
 
-        /* Layout */
         FlangeLayoutInput l_in = {
             .mouse_x        = app.mouse_x,
             .mouse_y        = app.mouse_y,
@@ -463,15 +462,14 @@ int main(void) {
         flange_layout_leaf(&layout, &(FlangeLayoutStyle){
             .id = ID_BTN_THEME, .height = 42.0f, .interactive = true,
         });
-        flange_layout_close(&layout); /* CONTROLS */
-        flange_layout_close(&layout); /* ROW_BOTTOM */
-        flange_layout_close(&layout); /* CONTENT */
+        flange_layout_close(&layout);
+        flange_layout_close(&layout);
+        flange_layout_close(&layout);
 
         flange_layout_leaf(&layout, &(FlangeLayoutStyle){ .id = ID_STATUS_BAR, .height = 34.0f });
-        flange_layout_close(&layout); /* ROOT */
+        flange_layout_close(&layout);
         flange_layout_end(&layout);
 
-        /* Button actions */
         if (flange_layout_is_clicked(&layout, ID_BTN_ANIM)) {
             app.anim_on = !app.anim_on;
             if (app.anim_on) {
@@ -491,7 +489,6 @@ int main(void) {
             app.dark_theme = !app.dark_theme;
         }
 
-        /* Query boxes */
         FlangeLayoutBox b_header = {0}, b_editor = {0}, b_curl = {0};
         FlangeLayoutBox b_spinner = {0}, b_controls = {0}, b_status = {0};
         FlangeLayoutBox b_btn_anim = {0}, b_btn_blur = {0}, b_btn_theme = {0};
@@ -507,7 +504,6 @@ int main(void) {
 
         app.header_rect = b_header.rect;
 
-        /* Hit-test UTF-8 text on click inside editor card */
         float edit_tx = b_editor.rect.x + 22.0f;
         float edit_ty = b_editor.rect.y + 84.0f;
         if (app.mouse_pressed && b_editor.found &&
@@ -530,11 +526,9 @@ int main(void) {
             flange_set_cursor(FLANGE_CURSOR_DEFAULT);
         }
 
-        /* Build frame */
         memset(fb, 0, sizeof(*fb));
         Palette pal = make_palette(app.dark_theme);
 
-        /* Base quads */
         uint32_t q_start = fb->quad_count;
         push_quad(fb, (FlangeQuad){
             .bounds   = { 0.0f, 0.0f, (float)app.win_w, (float)app.win_h },
@@ -574,7 +568,6 @@ int main(void) {
                 .bg_color      = pal.surface,
                 .border_color  = pal.border,
             });
-            /* Background track ring + animated spinning arc */
             float sz = 104.0f;
             float sx = b_spinner.rect.x + (b_spinner.rect.w - sz) * 0.5f;
             float sy = b_spinner.rect.y + 62.0f + fmaxf(0.0f, (b_spinner.rect.h - 62.0f - sz - 16.0f) * 0.5f);
@@ -611,7 +604,6 @@ int main(void) {
             });
         }
 
-        /* Sidebar/control buttons (note: labels captured starting at glyph 0!) */
         draw_button(fb, ctx, primary_font, &b_btn_anim,
                     app.anim_on ? "Animation: ON (60 FPS)" : "Animation: OFF (0% CPU)",
                     app.anim_on, &pal);
@@ -622,7 +614,6 @@ int main(void) {
                     app.dark_theme ? "Theme: Dark" : "Theme: Light",
                     false, &pal);
 
-        /* Undercurl vector primitives in code preview card */
         if (b_curl.found) {
             const char *prefix_err = "int value = ";
             const char *err_word   = "undeclared_var";
@@ -655,7 +646,6 @@ int main(void) {
             });
         }
 
-        /* UTF-8 cursor bar via flange_text_cursor_x() */
         if (b_editor.found) {
             float cx = edit_tx + flange_text_cursor_x(ctx, primary_font, app.edit_buf, app.cursor_byte);
             push_quad(fb, (FlangeQuad){
@@ -729,7 +719,6 @@ int main(void) {
 
         push_cmd_glyphs(fb, 0, fb->glyph_count);
 
-        /* Pack frame arena */
         uint32_t cursor = 0;
         uint32_t quad_offset = cursor;
         if (fb->quad_count > 0) {

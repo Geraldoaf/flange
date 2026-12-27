@@ -1,13 +1,13 @@
 #version 450
 
 /* Flags de FlangeQuad.flags (espelhados em src/vk/vk_internal.h / flange.h) */
-const uint FLANGE_QUAD_FLAG_SHADOW    = 1u; /* 1 << 0: box-shadow analitica via erf */
-const uint FLANGE_QUAD_FLAG_GRADIENT  = 2u; /* 1 << 1: gradiente linear bg -> border_color */
-const uint FLANGE_QUAD_FLAG_UNDERCURL = 4u; /* 1 << 2: sublinhado ondulado senoidal */
-const uint FLANGE_QUAD_FLAG_ARC       = 8u; /* 1 << 3: arco/anel SDF (spinner/progresso) */
+const uint FLANGE_QUAD_FLAG_SHADOW    = 1u;
+const uint FLANGE_QUAD_FLAG_GRADIENT  = 2u;
+const uint FLANGE_QUAD_FLAG_UNDERCURL = 4u;
+const uint FLANGE_QUAD_FLAG_ARC       = 8u;
 
 struct FlangeQuad {
-    vec4 bounds;        /* x, y, w, h em pixels */
+    vec4 bounds;
     vec4 corner_radii;  /* TL, TR, BR, BL */
     vec4 border_widths; /* top, right, bottom, left */
     vec4 bg_color;      /* sRGB straight alpha */
@@ -33,14 +33,13 @@ layout(location = 1) flat out vec2      v_half_size;
 layout(location = 2) flat out vec4      v_radii;
 layout(location = 3) flat out vec4      v_bg_color;
 layout(location = 4) flat out vec4      v_border_color;
-layout(location = 5) flat out vec4      v_border_widths; /* top, right, bottom, left */
+layout(location = 5) flat out vec4      v_border_widths;
 layout(location = 6) flat out uint      v_clip_id;
 layout(location = 7) flat out uint      v_flags;
 layout(location = 8) flat out vec2      v_extra;         /* shadow: (sigma, spread); grad: (angle, 0) */
 layout(location = 9) out vec2           v_frag_uv;
 layout(location = 10) out vec2          v_logical_pos;
 
-/* 2 triangulos formando 1 quad (6 vertices sem vertex buffer) */
 const vec2 CORNERS[6] = vec2[](
     vec2(0.0, 0.0), vec2(1.0, 0.0), vec2(1.0, 1.0),
     vec2(0.0, 0.0), vec2(1.0, 1.0), vec2(0.0, 1.0)
@@ -74,7 +73,7 @@ void main() {
         extra = vec2(period, phase);
     } else if ((q.flags & FLANGE_QUAD_FLAG_ARC) != 0u) {
         float start_ang = (q._pad0 != 0u) ? uintBitsToFloat(q._pad0) : 0.0;
-        float sweep_ang = (q._pad1 != 0u) ? uintBitsToFloat(q._pad1) : 4.71238898; /* 1.5*PI */
+        float sweep_ang = (q._pad1 != 0u) ? uintBitsToFloat(q._pad1) : 4.71238898;
         extra = vec2(start_ang, sweep_ang);
     }
 
@@ -82,12 +81,11 @@ void main() {
     vec2 draw_size = size + vec2(expand * 2.0);
     vec2 pos_px = min_pos + c * draw_size;
 
-    /* Pixels -> NDC Vulkan */
     vec2 ndc = (pos_px / pc.viewport_size) * 2.0 - 1.0;
     gl_Position = vec4(ndc, 0.0, 1.0);
 
     vec2 center = q.bounds.xy + half_size;
-    v_local_pos = pos_px - center; /* centrado na origem do box original, em pixels */
+    v_local_pos = pos_px - center;
     v_logical_pos = pos_px;
     v_half_size = half_size;
     v_frag_uv = c;

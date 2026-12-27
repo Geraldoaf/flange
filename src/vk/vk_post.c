@@ -757,7 +757,6 @@ void flange_vk_post_destroy(FlangeVk *vk) {
     }
     p->active = false;
 
-    /* Destroy optional Dual Kawase blur resources */
     FlangeVkBlur *b = &p->blur;
     if (b->down_pipeline) {
         vkDestroyPipeline(vk->device, b->down_pipeline, NULL);
@@ -1229,7 +1228,6 @@ void flange_vk_post_record_blur(FlangeVk *vk, VkCommandBuffer cmd,
     }
 
     uint32_t fi = frame_idx % FLANGE_MAX_FRAMES_IN_FLIGHT;
-    /* Downsample: src -> 1/2 */
     blur_transition(cmd, b->imgs[0],
                     VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                     VK_PIPELINE_STAGE_2_NONE, 0,
@@ -1244,7 +1242,6 @@ void flange_vk_post_record_blur(FlangeVk *vk, VkCommandBuffer cmd,
                     VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                     VK_ACCESS_2_SHADER_READ_BIT);
 
-    /* Downsample: 1/2 -> 1/4 */
     blur_transition(cmd, b->imgs[1],
                     VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                     VK_PIPELINE_STAGE_2_NONE, 0,

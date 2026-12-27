@@ -33,7 +33,6 @@ int main(void) {
     uint32_t cursor = 0;
 
     FlangeQuad quads[3] = {
-        /* 1. Sombra suave atras do painel */
         {
             .bounds = { 90.0f, 95.0f, 720.0f, 410.0f },
             .corner_radii = { 28.0f, 28.0f, 28.0f, 28.0f },
@@ -41,7 +40,6 @@ int main(void) {
             .flags = DEMO_QUAD_FLAG_SHADOW,
             ._pad = { float_bits(22.0f), float_bits(4.0f) },
         },
-        /* 2. Painel com gradiente vertical (pi/2 rad) */
         {
             .bounds = { 90.0f, 90.0f, 720.0f, 410.0f },
             .corner_radii = { 28.0f, 28.0f, 28.0f, 28.0f },
@@ -50,7 +48,6 @@ int main(void) {
             .flags = DEMO_QUAD_FLAG_GRADIENT,
             ._pad = { float_bits(1.570796f), 0u },
         },
-        /* 3. Barra de destaque com gradiente horizontal */
         {
             .bounds = { 140.0f, 175.0f, 620.0f, 6.0f },
             .corner_radii = { 3.0f, 3.0f, 3.0f, 3.0f },

@@ -36,7 +36,6 @@ static void test_abi_sizes(void) {
     CHECK(FLANGE_QUAD_FLAG_UNDERCURL == (1u << 2));
     CHECK(FLANGE_QUAD_FLAG_ARC == (1u << 3));
 
-    /* Log callback & NULL-safe v2 API checks */
     flange_set_log_callback(test_log_cb, &g_log_calls);
     flange_set_log_callback(NULL, NULL);
     FlangeTextStyle ts_pos = { .letter_spacing = 0.2f };
@@ -67,7 +66,6 @@ static void test_abi_sizes(void) {
     CHECK(flange_post_add_shader_spv(NULL, NULL, 0) == FLANGE_ERR_INVALID_ARG);
     CHECK(flange_post_pass_count(NULL) == 0);
 
-    /* Wrap & multi-line NULL-safety checks */
     FlangeTextLine lines[4];
     FlangeGlyph glyphs[4];
     float total_h = 0.0f;
@@ -77,7 +75,6 @@ static void test_abi_sizes(void) {
                                       (FlangeColor){1, 1, 1, 1}, &ts_pos,
                                       glyphs, 4, &total_h) == 0);
 
-    /* SVG rasterization & NULL-safety checks */
     static const char SVG_RED[] =
         "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"16\" height=\"16\">"
         "<rect width=\"16\" height=\"16\" fill=\"#ff0000\"/></svg>";

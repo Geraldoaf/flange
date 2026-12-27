@@ -143,8 +143,6 @@ void flange_window_set_fullscreen(FlangeContext *ctx, bool fullscreen) {
     flange_platform_set_fullscreen(ctx, fullscreen);
 }
 
-/* Multi-window (Marco C3) */
-
 FlangeResult flange_window_create(FlangeContext *ctx, const FlangeConfig *cfg,
                                   FlangeWindow **out_win) {
     if (!ctx || !cfg || !out_win) {
@@ -330,8 +328,6 @@ uint32_t flange_shape_text(FlangeContext *ctx, const char *utf8,
     return count;
 }
 
-/* Platform, Input & Desktop Polish (Weeks 7 & 12) */
-
 bool flange_poll_event(FlangeContext *ctx, FlangeEvent *out_event) {
     if (!ctx || !out_event) {
         return false;
@@ -385,8 +381,6 @@ bool flange_show_file_dialog(FlangeContext *ctx,
                                             default_location, allow_many,
                                             callback, userdata);
 }
-
-/* Rendering: Z-order, Images, Post-Processing, Timestamps & Capture */
 
 FlangeResult flange_submit_frame_ordered(FlangeContext *ctx,
                                          const FlangeFrameDesc *frame,
@@ -549,8 +543,6 @@ FlangeResult flange_capture_rgba(FlangeContext *ctx,
     }
     return flange_vk_capture_rgba(&ctx->vk, out_rgba, out_width, out_height, out_cap_bytes);
 }
-
-/* Multi-font & Text Measurement Helpers (Week 9) */
 
 FlangeHandle flange_font_primary(const FlangeContext *ctx) {
     if (!ctx) {

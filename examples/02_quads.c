@@ -17,9 +17,7 @@ int main(void) {
         return 1;
     }
 
-    /* Arena contígua na stack: zero alocações por frame */
     FlangeQuad quads[3] = {
-        /* 1. Card escuro com borda e cantos arredondados */
         {
             .bounds = { 80.0f, 80.0f, 640.0f, 440.0f },
             .corner_radii = { 20.0f, 20.0f, 20.0f, 20.0f },
@@ -27,7 +25,6 @@ int main(void) {
             .bg_color = { 0.12f, 0.15f, 0.22f, 1.0f },
             .border_color = { 0.28f, 0.36f, 0.52f, 1.0f },
         },
-        /* 2. Botão pílula azul */
         {
             .bounds = { 130.0f, 380.0f, 220.0f, 56.0f },
             .corner_radii = { 999.0f, 999.0f, 999.0f, 999.0f },
@@ -35,7 +32,6 @@ int main(void) {
             .bg_color = { 0.22f, 0.52f, 0.96f, 1.0f },
             .border_color = { 0.0f, 0.0f, 0.0f, 0.0f },
         },
-        /* 3. Badge com cantos mistos e transparência */
         {
             .bounds = { 130.0f, 140.0f, 160.0f, 44.0f },
             .corner_radii = { 16.0f, 4.0f, 16.0f, 4.0f },

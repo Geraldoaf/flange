@@ -566,7 +566,6 @@ FlangeResult flange_vk_init(FlangeVk *vk, SDL_Window *window, bool transparent,
     vk->device_lost = false;
     flange_vk_defer_init(&vk->defer);
 
-    /* 1. VkInstance (Vulkan 1.3 + extensões do SDL3 + validation layer em Debug) */
     Uint32 ext_count = 0;
     const char *const *exts = SDL_Vulkan_GetInstanceExtensions(&ext_count);
     if (!exts) {
@@ -605,21 +604,18 @@ FlangeResult flange_vk_init(FlangeVk *vk, SDL_Window *window, bool transparent,
         return FLANGE_ERR_VULKAN_INIT;
     }
 
-    /* 2. VkSurfaceKHR */
     if (!SDL_Vulkan_CreateSurface(window, vk->instance, NULL, &vk->surface)) {
         fprintf(stderr, "flange: SDL_Vulkan_CreateSurface falhou: %s\n", SDL_GetError());
         flange_vk_shutdown(vk);
         return FLANGE_ERR_VULKAN_INIT;
     }
 
-    /* 3. VkPhysicalDevice */
     if (!pick_physical_device(vk, prefer_discrete_gpu)) {
         fprintf(stderr, "flange: nenhuma GPU Vulkan 1.3 compativel encontrada\n");
         flange_vk_shutdown(vk);
         return FLANGE_ERR_VULKAN_INIT;
     }
 
-    /* 4. VkDevice + VkQueue */
     float priority = 1.0f;
     VkDeviceQueueCreateInfo queue_ci = {
         .sType = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
@@ -654,54 +650,45 @@ FlangeResult flange_vk_init(FlangeVk *vk, SDL_Window *window, bool transparent,
 
     vkGetDeviceQueue(vk->device, vk->graphics_family, 0, &vk->graphics_queue);
 
-    /* 5. Recursos por frame-in-flight */
     FlangeResult res = flange_vk_frame_resources_create(vk);
     if (res != FLANGE_OK) {
         flange_vk_shutdown(vk);
         return res;
     }
 
-    /* 6. Swapchain + ImageViews + semáforos render_finished por imagem */
     res = flange_vk_swapchain_create(vk);
     if (res != FLANGE_OK) {
         flange_vk_shutdown(vk);
         return res;
     }
 
-    /* 7. Buffers compartilhados de clip_rects */
     if (!clip_buffers_create(vk)) {
         flange_vk_shutdown(vk);
         return FLANGE_ERR_VULKAN_INIT;
     }
 
-    /* 8. QueryPool para GPU timestamps */
     timestamp_pool_init(vk);
 
-    /* 9. Cache de pipelines em disco */
     pipeline_cache_load(vk);
 
-    /* 10. Pipeline e SSBOs do Uber-Quad SDF */
     res = flange_vk_quad_init(vk);
     if (res != FLANGE_OK) {
         flange_vk_shutdown(vk);
         return res;
     }
 
-    /* 11. Pipeline, Atlas R8_UNORM e buffers de texto */
     res = flange_vk_text_init(vk);
     if (res != FLANGE_OK) {
         flange_vk_shutdown(vk);
         return res;
     }
 
-    /* 12. Gerenciador de imagens com FlangeHandle geracional */
     res = flange_vk_image_sys_init(vk);
     if (res != FLANGE_OK) {
         flange_vk_shutdown(vk);
         return res;
     }
 
-    /* 13. Pós-processamento opcional (aloca zero até shader ativo) */
     res = flange_vk_post_init(vk);
     if (res != FLANGE_OK) {
         flange_vk_shutdown(vk);

@@ -288,7 +288,6 @@ static void arrange_node(FlangeLayout *layout, uint32_t idx,
     if (inner_w < 0.0f) inner_w = 0.0f;
     if (inner_h < 0.0f) inner_h = 0.0f;
 
-    /* Atualiza scroll se for container rolável */
     float sx = 0.0f;
     float sy = 0.0f;
     if (is_scroll && st->id != 0) {
@@ -353,7 +352,6 @@ static void arrange_node(FlangeLayout *layout, uint32_t idx,
         }
     }
 
-    /* Calcula posição inicial ao longo do eixo principal e espaçamento extra (justify) */
     float extra_gap = 0.0f;
     float start_offset = 0.0f;
     if (free_space > 0.0f && total_grow == 0.0f) {
@@ -539,14 +537,12 @@ FlangeResult flange_layout_end(FlangeLayout *layout) {
         return FLANGE_OK;
     }
 
-    /* Passo 1: medição intrínseca bottom-up para todas as raízes */
     for (uint32_t i = 0; i < layout->node_count; i++) {
         if (layout->nodes[i].parent == FLANGE_NODE_NONE) {
             measure_node(layout, i);
         }
     }
 
-    /* Passo 2: posicionamento top-down + flex + scroll + clip_rects */
     FlangeRect root_rect = { 0.0f, 0.0f, layout->viewport_w, layout->viewport_h };
     for (uint32_t i = 0; i < layout->node_count; i++) {
         if (layout->nodes[i].parent == FLANGE_NODE_NONE) {
@@ -554,7 +550,6 @@ FlangeResult flange_layout_end(FlangeLayout *layout) {
         }
     }
 
-    /* Passo 3: hit-testing por uint64_t id */
     run_hit_testing(layout);
     return FLANGE_OK;
 }

@@ -646,7 +646,6 @@ bool flange_font_get_metrics(const FlangeFontMgr *mgr, FlangeHandle handle,
     return true;
 }
 
-/* Decodifica 1 codepoint UTF-8 e retorna bytes consumidos (>= 1). */
 static uint32_t decode_utf8(const char *s, size_t len, uint32_t *out_cp) {
     const uint8_t *p = (const uint8_t *)s;
     if (len == 0) {
@@ -1107,7 +1106,6 @@ bool flange_font_measure_utf8(FlangeFontMgr *mgr, FlangeHandle handle,
     return flange_font_measure_utf8_ex(mgr, handle, utf8, 0.0f, out_width, out_height);
 }
 
-/* Helper: processa um run para hit_test ou cursor_x usando infos[i].cluster do HarfBuzz. */
 static bool walk_clusters_in_run(FlangeFontMgr *mgr, hb_font_t *hb_font, float inv_scale,
                                  const char *run_ptr, size_t run_len, size_t run_start_byte,
                                  float letter_spacing, float *io_pen_x,

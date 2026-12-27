@@ -32,7 +32,7 @@ typedef struct {
     uint32_t          width;
     uint32_t          height;
     uint32_t          bpp;       /* 1 = R8_UNORM, 4 = RGBA8 premultiplied */
-    uint8_t          *pixels;    /* width * height * bpp */
+    uint8_t          *pixels;
     bool              dirty;     /* true quando um glifo novo entrou ou houve reset/eviction */
     uint32_t          dirty_x0;  /* inclusive */
     uint32_t          dirty_y0;  /* inclusive */
@@ -94,7 +94,6 @@ typedef struct {
     uint32_t            fallback_path_count;
 } FlangeFontMgr;
 
-/* Atlas (src/text/glyph_atlas.c) */
 FlangeResult flange_atlas_init(FlangeGlyphAtlas *atlas, uint32_t w, uint32_t h);
 FlangeResult flange_atlas_init_rgba(FlangeGlyphAtlas *atlas, uint32_t w, uint32_t h);
 void         flange_atlas_destroy(FlangeGlyphAtlas *atlas);
@@ -134,7 +133,6 @@ const FlangeAtlasGlyph *flange_atlas_insert_subpixel(FlangeGlyphAtlas *atlas,
                                                      int32_t pitch, int16_t bx, int16_t by,
                                                      uint64_t frame);
 
-/* Font manager (src/text/font_mgr.c) */
 FlangeResult flange_font_init(FlangeFontMgr *mgr, const char *family, uint32_t px_size);
 void         flange_font_destroy(FlangeFontMgr *mgr);
 

@@ -6,7 +6,7 @@ import (
 	"runtime"
 	"unsafe"
 
-	flange "flange/bindings/go"
+	flange "github.com/Geraldoaf/flange/bindings/go"
 )
 
 func main() {
@@ -30,7 +30,6 @@ func main() {
 	}
 	defer ctx.Destroy()
 
-	/* Arena contígua em Go (alocada 1 única vez, zero ponteiros internos) */
 	arena := make([]byte, 65536)
 	quadOff := uint32(0)
 
@@ -53,7 +52,6 @@ func main() {
 	copy(arena[quadOff:], quadBytes)
 	cursor := uint32(len(quadBytes))
 
-	/* Alinha a 16 bytes antes dos glyphs */
 	cursor = (cursor + 15) &^ 15
 	glyphOff := cursor
 	maxGlyphs := int(uint32(len(arena))-glyphOff) / int(unsafe.Sizeof(flange.Glyph{}))

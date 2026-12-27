@@ -8,8 +8,8 @@ layout(push_constant) uniform PushConstants {
     uint _pad0;
     uint _pad1;
     uint _pad2;
-    vec4 bounds;       /* x, y, w, h em pixels */
-    vec4 uv;           /* u0, v0, u1, v1 */
+    vec4 bounds;
+    vec4 uv;
     vec4 corner_radii; /* TL, TR, BR, BL */
     vec4 tint;         /* sRGB straight alpha */
 } pc;

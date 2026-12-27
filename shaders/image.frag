@@ -3,7 +3,7 @@
 layout(set = 0, binding = 0) uniform sampler2D u_image;
 
 struct ClipRect {
-    vec4 rect;  /* x, y, w, h em pixels */
+    vec4 rect;
     vec4 radii; /* TL, TR, BR, BL em pixels */
 };
 

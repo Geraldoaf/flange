@@ -20,11 +20,10 @@ option(FLANGE_BUILD_EXAMPLES "Build example executables" ON)
 option(FLANGE_BUILD_TESTS "Build headless smoke tests" ON)
 option(FLANGE_ENABLE_SANITIZERS "Enable ASan/UBSan in Debug builds" ON)
 option(FLANGE_ENABLE_SHADER_HOTRELOAD "Enable runtime GLSL450-to-SPIRV compilation" OFF)
-option(FLANGE_ENABLE_SVG "Enable native SVG rasterization via librsvg-2.0 + cairo" ON)
+option(FLANGE_ENABLE_SVG "Enable native SVG rasterization via librsvg-2.0 + cairo" OFF)
 option(FLANGE_BUILD_TEX "Build optional libflange_tex.so module" OFF)
 option(FLANGE_BUILD_MEDIA "Build optional libflange_media.so module" OFF)
 
-# Dependencias principais
 find_package(SDL3 REQUIRED CONFIG)
 find_package(Vulkan REQUIRED)
 find_package(PkgConfig REQUIRED)
@@ -34,7 +33,6 @@ if(FLANGE_ENABLE_SVG)
   pkg_check_modules(FLANGE_SVG IMPORTED_TARGET librsvg-2.0 cairo)
 endif()
 
-# Arquivos fonte principais
 set(FLANGE_SOURCES
   src/flange_api.c
   src/module_loader.c
@@ -93,7 +91,6 @@ if(FLANGE_ENABLE_SHADER_HOTRELOAD)
   target_compile_definitions(flange PUBLIC FLANGE_ENABLE_SHADER_HOTRELOAD=1)
 endif()
 
-# Warnings estritos
 if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(flange PRIVATE -Wall -Wextra -Wpedantic)
 endif()
@@ -109,7 +106,6 @@ if(FLANGE_ENABLE_SANITIZERS AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
   target_link_options(flange PRIVATE $<$<CONFIG:Debug>:-fsanitize=address,undefined>)
 endif()
 
-# Compilacao opcional de shaders (.vert/.frag -> .spv) via glslc
 find_program(FLANGE_GLSLC glslc)
 file(GLOB_RECURSE FLANGE_SHADER_SOURCES CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.vert"
@@ -147,7 +143,6 @@ if(FLANGE_SHADER_SOURCES)
   target_compile_definitions(flange PRIVATE FLANGE_SPV_DIR="${FLANGE_SPV_DIR}")
 endif()
 
-# Modulos opcionais sob demanda (Fase 3)
 if(FLANGE_BUILD_TEX)
   add_subdirectory(modules/tex)
 endif()
@@ -155,7 +150,6 @@ if(FLANGE_BUILD_MEDIA)
   add_subdirectory(modules/media)
 endif()
 
-# Exemplos
 if(FLANGE_BUILD_EXAMPLES)
   foreach(ex IN ITEMS 01_window 02_quads 03_text 04_input 04_images 05_shaders 07_showcase 08_v2_features 09_borderless_csd 10_multi_window)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/${ex}.c")
@@ -182,7 +176,6 @@ if(FLANGE_BUILD_EXAMPLES)
   endif()
 endif()
 
-# Testes headless (smoke)
 if(FLANGE_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/test_smoke.c")
   enable_testing()
   add_executable(flange_smoke_test tests/golden/test_smoke.c)
@@ -194,7 +187,6 @@ if(FLANGE_BUILD_TESTS AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/golden/test_
   add_test(NAME flange_smoke_test COMMAND flange_smoke_test)
 endif()
 
-# Instalacao basica dos headers, biblioteca e pkg-config
 include(GNUInstallDirs)
 
 configure_file(

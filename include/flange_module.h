@@ -74,10 +74,6 @@ typedef const FlangeModuleVTable *(*FlangeModuleEntryFn)(void);
 /** Opaque handle representing a dynamically loaded module instance. */
 typedef struct FlangeLoadedModule FlangeLoadedModule;
 
-/* -------------------------------------------------------------------------- */
-/* Core loader API (implemented in src/module_loader.c using SDL_LoadObject)  */
-/* -------------------------------------------------------------------------- */
-
 uint32_t flange_module_abi_version(void);
 
 FlangeResult flange_module_load(const char *path,
@@ -90,10 +86,6 @@ const FlangeModuleVTable *flange_module_get_vtable(const FlangeLoadedModule *mod
 
 const void *flange_module_query_interface(const FlangeLoadedModule *mod,
                                           const char *iface_name);
-
-/* -------------------------------------------------------------------------- */
-/* Optional module interface: libflange_tex.so ("flange.tex.v1")              */
-/* -------------------------------------------------------------------------- */
 
 typedef struct {
     float x;
@@ -135,10 +127,6 @@ typedef struct {
     float (*get_math_constant)(void *state, const void *hb_face,
                                uint32_t constant_id, float font_size_px);
 } FlangeTexInterface;
-
-/* -------------------------------------------------------------------------- */
-/* Optional module interface: libflange_media.so ("flange.media.v1")          */
-/* -------------------------------------------------------------------------- */
 
 typedef enum {
     FLANGE_AUDIO_FMT_S16 = 0,

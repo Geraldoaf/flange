@@ -244,12 +244,10 @@ const FlangeAtlasGlyph *flange_atlas_insert_subpixel(FlangeGlyphAtlas *atlas,
     }
     subpixel_bin &= (uint8_t)(FLANGE_SUBPIXEL_BINS - 1u);
 
-    /* Glifo maior que o próprio atlas (com 1px de borda de cada lado) */
     if (w + 2 > atlas->width || h + 2 > atlas->height) {
         return NULL;
     }
 
-    /* Se não cabe na prateleira atual, desce para a próxima */
     if (atlas->cursor_x + w + 1 > atlas->width) {
         atlas->cursor_x = 1;
         atlas->cursor_y += atlas->row_h + 1;
@@ -287,7 +285,7 @@ const FlangeAtlasGlyph *flange_atlas_insert_subpixel(FlangeGlyphAtlas *atlas,
         memcpy(dst, src, row_bytes);
     }
 
-    atlas->cursor_x += w + 1; /* +1 px de padding horizontal */
+    atlas->cursor_x += w + 1;
     if (h > atlas->row_h) {
         atlas->row_h = h;
     }

@@ -21,7 +21,6 @@ FlangeResult flange_vk_quad_init(FlangeVk *vk) {
     VkDeviceSize buf_size = (VkDeviceSize)FLANGE_INITIAL_QUADS * sizeof(FlangeQuad);
     VkDeviceSize clip_size = (VkDeviceSize)FLANGE_MAX_CLIPS * sizeof(FlangeClip);
 
-    /* 1. 1 SSBO persistente por frame-in-flight (comeca pequeno e dobra sob demanda) */
     for (uint32_t i = 0; i < FLANGE_MAX_FRAMES_IN_FLIGHT; i++) {
         if (!flange_vk_create_mapped_buffer(vk, buf_size, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
                                             &q->bufs[i], &q->mems[i], &q->mapped[i])) {
@@ -31,9 +30,6 @@ FlangeResult flange_vk_quad_init(FlangeVk *vk) {
         q->caps[i] = FLANGE_INITIAL_QUADS;
     }
 
-    /* 2. Descriptor Set Layout:
-     *    binding 0 = QuadBuffer SSBO (vertex)
-     *    binding 1 = ClipBuffer SSBO (fragment) */
     VkDescriptorSetLayoutBinding binds[2] = {
         {
             .binding = 0,
@@ -58,7 +54,6 @@ FlangeResult flange_vk_quad_init(FlangeVk *vk) {
         return FLANGE_ERR_VULKAN_INIT;
     }
 
-    /* 3. Descriptor Pool */
     VkDescriptorPoolSize pool_size = {
         .type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER,
         .descriptorCount = FLANGE_MAX_FRAMES_IN_FLIGHT * 2u,
@@ -75,7 +70,6 @@ FlangeResult flange_vk_quad_init(FlangeVk *vk) {
         return FLANGE_ERR_VULKAN_INIT;
     }
 
-    /* 4. Aloca e vincula 1 DescriptorSet por frame-in-flight */
     VkDescriptorSetLayout layouts[FLANGE_MAX_FRAMES_IN_FLIGHT];
     for (uint32_t i = 0; i < FLANGE_MAX_FRAMES_IN_FLIGHT; i++) {
         layouts[i] = q->desc_layout;
@@ -123,7 +117,6 @@ FlangeResult flange_vk_quad_init(FlangeVk *vk) {
         vkUpdateDescriptorSets(vk->device, 2, writes, 0, NULL);
     }
 
-    /* 5. Pipeline Layout (DescriptorSet + Push Constants 16 B) */
     VkPushConstantRange push = {
         .stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
         .offset = 0,
@@ -141,7 +134,6 @@ FlangeResult flange_vk_quad_init(FlangeVk *vk) {
         return FLANGE_ERR_VULKAN_INIT;
     }
 
-    /* 6. Carrega shaders SPIR-V */
     VkShaderModule vert_mod = VK_NULL_HANDLE;
     VkShaderModule frag_mod = VK_NULL_HANDLE;
     if (!flange_vk_load_spv(vk->device, FLANGE_SPV_DIR "/quad.vert.spv", &vert_mod) ||

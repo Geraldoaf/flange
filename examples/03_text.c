@@ -20,7 +20,6 @@ int main(void) {
         return 1;
     }
 
-    /* Arena única contígua na stack (quads + glyphs) */
     uint8_t arena[65536];
     uint32_t cursor = 0;
 
@@ -50,7 +49,6 @@ int main(void) {
     memcpy(arena + cursor, quads, sizeof(quads));
     cursor += (uint32_t)sizeof(quads);
 
-    /* Alinha cursor a 16 bytes antes dos glyphs */
     cursor = (cursor + 15u) & ~15u;
     uint32_t glyph_offset = cursor;
     FlangeGlyph *glyphs = (FlangeGlyph *)(arena + glyph_offset);

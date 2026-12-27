@@ -24,7 +24,6 @@ struct FlangeWindow {
     FlangeVkWindow vk_win;
 };
 
-/* Funções internas da camada de plataforma (Semana 2, 7 & 12) */
 FlangeResult flange_platform_init(FlangeContext *ctx);
 void         flange_platform_shutdown(FlangeContext *ctx);
 void         flange_platform_wake(FlangeContext *ctx);

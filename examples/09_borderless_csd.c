@@ -147,13 +147,11 @@ static void layout_ui(AppState *app) {
     float w = (float)app->win_w;
     float h = (float)app->win_h;
 
-    /* Right-aligned window controls: _, [], X */
     float bw = 46.0f;
     app->btn_close = (FlangeRect){ w - bw,        0.0f, bw, TITLEBAR_H };
     app->btn_max   = (FlangeRect){ w - bw * 2.0f, 0.0f, bw, TITLEBAR_H };
     app->btn_min   = (FlangeRect){ w - bw * 3.0f, 0.0f, bw, TITLEBAR_H };
 
-    /* Left-aligned tabs (responsive width when narrow) */
     float avail_tabs = fmaxf(120.0f, app->btn_min.x - 12.0f);
     float tab_w = fminf(128.0f, avail_tabs / (float)TAB_COUNT);
     for (int i = 0; i < TAB_COUNT; i++) {
@@ -165,7 +163,6 @@ static void layout_ui(AppState *app) {
         };
     }
 
-    /* Fullscreen button in body */
     float fs_w = fminf(240.0f, fmaxf(160.0f, w - 64.0f));
     app->btn_fs = (FlangeRect){
         32.0f,
@@ -262,12 +259,12 @@ int main(void) {
                     }
                     break;
                 case FLANGE_EVENT_KEY_DOWN:
-                    if (ev.scancode == 68u) { /* F11 */
+                    if (ev.scancode == 68u) {
                         app.fullscreen = !app.fullscreen;
                         flange_window_set_fullscreen(ctx, app.fullscreen);
                         snprintf(app.status, sizeof(app.status),
                                  "Fullscreen: %s", app.fullscreen ? "ON" : "OFF");
-                    } else if (ev.keysym == 27u) { /* ESC */
+                    } else if (ev.keysym == 27u) {
                         if (app.fullscreen) {
                             app.fullscreen = false;
                             flange_window_set_fullscreen(ctx, false);
@@ -318,14 +315,12 @@ int main(void) {
             }
         }
 
-        /* Cursor feedback */
         if (hover_min || hover_max || hover_close || hover_tab >= 0 || hover_fs) {
             flange_set_cursor(FLANGE_CURSOR_POINTER);
         } else {
             flange_set_cursor(FLANGE_CURSOR_DEFAULT);
         }
 
-        /* Colors (Zed/Ghostty dark palette) */
         const FlangeColor col_bg         = { 0.08f, 0.09f, 0.12f, 1.0f };
         const FlangeColor col_titlebar   = { 0.06f, 0.07f, 0.09f, 1.0f };
         const FlangeColor col_tab_active = { 0.12f, 0.14f, 0.19f, 1.0f };
@@ -342,13 +337,11 @@ int main(void) {
         float w = (float)app.win_w;
         float h = (float)app.win_h;
 
-        /* Background */
         push_quad(fb, (FlangeQuad){
             .bounds   = { 0.0f, 0.0f, w, h },
             .bg_color = col_bg,
         });
 
-        /* Titlebar */
         push_quad(fb, (FlangeQuad){
             .bounds        = { 0.0f, 0.0f, w, TITLEBAR_H },
             .border_widths = { 0.0f, 0.0f, 1.0f, 0.0f },
@@ -356,7 +349,6 @@ int main(void) {
             .border_color  = col_border,
         });
 
-        /* Tabs */
         for (int i = 0; i < TAB_COUNT; i++) {
             bool active = (i == app.active_tab);
             bool hov = (i == hover_tab);
@@ -375,7 +367,6 @@ int main(void) {
             }
         }
 
-        /* Window control button hover backgrounds */
         if (hover_min) {
             push_quad(fb, (FlangeQuad){ .bounds = app.btn_min, .bg_color = col_btn_hover });
         }
@@ -386,7 +377,6 @@ int main(void) {
             push_quad(fb, (FlangeQuad){ .bounds = app.btn_close, .bg_color = col_close_hov });
         }
 
-        /* Body card */
         FlangeRect card = {
             24.0f,
             TITLEBAR_H + 22.0f,
@@ -401,7 +391,6 @@ int main(void) {
             .border_color  = col_border,
         });
 
-        /* Toggle Fullscreen button */
         push_quad(fb, (FlangeQuad){
             .bounds        = app.btn_fs,
             .corner_radii  = { 8.0f, 8.0f, 8.0f, 8.0f },
@@ -426,7 +415,6 @@ int main(void) {
             .count = fb->quad_count,
         };
 
-        /* Tab labels */
         for (int i = 0; i < TAB_COUNT; i++) {
             bool active = (i == app.active_tab);
             push_text_ellipsized(fb, ctx, primary_font, k_tab_names[i],
@@ -436,12 +424,10 @@ int main(void) {
                                  active ? col_text : col_muted);
         }
 
-        /* Window control labels: _, [], X */
         push_text(fb, ctx, mono_font, "_",  app.btn_min.x + 19.0f,   26.0f, col_text);
         push_text(fb, ctx, mono_font, "[]", app.btn_max.x + 15.0f,   26.0f, col_text);
         push_text(fb, ctx, mono_font, "X",  app.btn_close.x + 19.0f, 26.0f, col_text);
 
-        /* Body text */
         float cw = card.w - 40.0f;
         push_text_ellipsized(fb, ctx, primary_font, k_tab_names[app.active_tab],
                              card.x + 20.0f, card.y + 42.0f, cw, col_text);
@@ -462,7 +448,6 @@ int main(void) {
             .count = fb->glyph_count,
         };
 
-        /* Pack arena */
         uint32_t cursor = 0;
         uint32_t quad_offset = cursor;
         if (fb->quad_count > 0) {

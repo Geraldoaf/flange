@@ -9,7 +9,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-/* Layout node IDs */
 enum {
     ID_ROOT          = 1,
     ID_HEADER        = 2,
@@ -407,14 +406,12 @@ int main(void) {
 
     probe_tex_module(&app, ctx);
 
-    /* Multi-font: primary + monospace */
     FlangeHandle primary_font = flange_font_primary(ctx);
     FlangeHandle mono_font = primary_font;
     if (flange_font_load_family(ctx, "monospace", 15, 1.0f, &mono_font) != FLANGE_OK) {
         mono_font = primary_font;
     }
 
-    /* Procedural RGBA8 texture */
     enum { TEX_W = 192, TEX_H = 128 };
     uint8_t tex_pixels[TEX_W * TEX_H * 4];
     generate_procedural_texture(tex_pixels, TEX_W, TEX_H);
@@ -423,7 +420,6 @@ int main(void) {
         tex_handle = (FlangeHandle){ 0, 0 };
     }
 
-    /* Caller-owned layout & frame arenas */
     size_t layout_arena_bytes = flange_layout_arena_size(LAYOUT_NODES, LAYOUT_CLIPS);
     void *layout_arena = calloc(1, layout_arena_bytes);
     uint8_t *frame_arena = calloc(1, ARENA_CAPACITY);
@@ -504,13 +500,13 @@ int main(void) {
                     app.scroll_dy += ev.dy * 28.0f;
                     break;
                 case FLANGE_EVENT_KEY_DOWN:
-                    if (ev.keysym == 27u) { /* ESC */
+                    if (ev.keysym == 27u) {
                         if (app.modal_open) {
                             app.modal_open = false;
                         } else {
                             app.quit = true;
                         }
-                    } else if (ev.keysym == 8u) { /* Backspace */
+                    } else if (ev.keysym == 8u) {
                         pop_utf8_char(app.typed_text, &app.typed_len);
                     }
                     break;
@@ -553,7 +549,6 @@ int main(void) {
             set_layout_scroll_y(&layout, ID_SCROLL_PANEL, t * app.last_max_scroll);
         }
 
-        /* Build Flexbox 2D layout */
         FlangeLayoutInput l_in = {
             .mouse_x        = app.mouse_x,
             .mouse_y        = app.mouse_y,
@@ -571,12 +566,10 @@ int main(void) {
             .width = (float)app.win_w, .height = (float)app.win_h,
         });
 
-        /* Header */
         flange_layout_leaf(&layout, &(FlangeLayoutStyle){
             .id = ID_HEADER, .height = 54.0f,
         });
 
-        /* Body: Sidebar + Main */
         flange_layout_open(&layout, &(FlangeLayoutStyle){
             .id = ID_BODY, .dir = FLANGE_DIR_ROW,
             .align = FLANGE_ALIGN_STRETCH,
@@ -599,9 +592,8 @@ int main(void) {
         flange_layout_leaf(&layout, &(FlangeLayoutStyle){ .id = ID_BTN_THEME, .height = 42.0f, .interactive = true });
         flange_layout_leaf(&layout, &(FlangeLayoutStyle){ .id = ID_BTN_MODAL, .height = 42.0f, .interactive = true });
         flange_layout_leaf(&layout, &(FlangeLayoutStyle){ .id = ID_BTN_TEX,   .height = 42.0f, .interactive = true });
-        flange_layout_close(&layout); /* SIDEBAR */
+        flange_layout_close(&layout);
 
-        /* Main scrollable panel */
         flange_layout_open(&layout, &(FlangeLayoutStyle){
             .id = ID_SCROLL_PANEL, .dir = FLANGE_DIR_COLUMN,
             .align = FLANGE_ALIGN_STRETCH,
@@ -614,19 +606,17 @@ int main(void) {
         flange_layout_leaf(&layout, &(FlangeLayoutStyle){ .id = ID_CARD_TEX,      .height = 172.0f });
         flange_layout_leaf(&layout, &(FlangeLayoutStyle){ .id = ID_CARD_BORDERS,  .height = 120.0f });
         flange_layout_leaf(&layout, &(FlangeLayoutStyle){ .id = ID_CARD_INPUT,    .height = 120.0f, .interactive = true });
-        flange_layout_close(&layout); /* SCROLL_PANEL */
+        flange_layout_close(&layout);
 
-        flange_layout_close(&layout); /* BODY */
+        flange_layout_close(&layout);
 
-        /* Status bar */
         flange_layout_leaf(&layout, &(FlangeLayoutStyle){
             .id = ID_STATUS_BAR, .height = 34.0f,
         });
 
-        flange_layout_close(&layout); /* ROOT */
+        flange_layout_close(&layout);
         flange_layout_end(&layout);
 
-        /* Handle clicks */
         if (flange_layout_is_clicked(&layout, ID_BTN_FILE)) {
             static const FlangeFileFilter filters[] = {
                 { "All files", "*" },
@@ -660,7 +650,6 @@ int main(void) {
             }
         }
 
-        /* Query boxes */
         FlangeLayoutBox b_header = {0}, b_sidebar = {0}, b_scroll = {0}, b_status = {0};
         FlangeLayoutBox b_btn_file = {0}, b_btn_clip = {0}, b_btn_theme = {0};
         FlangeLayoutBox b_btn_modal = {0}, b_btn_tex = {0};
@@ -680,8 +669,7 @@ int main(void) {
         flange_layout_get_box(&layout, ID_CARD_BORDERS, &b_card_borders);
         flange_layout_get_box(&layout, ID_CARD_INPUT, &b_card_input);
 
-        /* Compute vertical scrollbar geometry for ID_SCROLL_PANEL */
-        const float scroll_pad_v = 20.0f + 24.0f; /* top + bottom padding of ID_SCROLL_PANEL */
+        const float scroll_pad_v = 20.0f + 24.0f;
         float content_h = b_scroll.content_h + scroll_pad_v;
         float max_scroll = b_scroll.found ? fmaxf(0.0f, content_h - b_scroll.rect.h) : 0.0f;
         FlangeRect sb_track = {0}, sb_thumb = {0};
@@ -718,7 +706,6 @@ int main(void) {
                         (point_in_rect(app.mouse_x, app.mouse_y, sb_thumb) ||
                          point_in_rect(app.mouse_x, app.mouse_y, sb_track));
 
-        /* Native cursor feedback */
         bool over_btn = b_btn_file.hovered || b_btn_clip.hovered ||
                         b_btn_theme.hovered || b_btn_modal.hovered || b_btn_tex.hovered ||
                         sb_hover || app.scrollbar_dragging;
@@ -737,7 +724,6 @@ int main(void) {
                                        (int)app.typed_len);
         }
 
-        /* Modal close hit-test (when open) */
         FlangeRect modal_rect = {
             .x = (float)app.win_w * 0.5f - 210.0f,
             .y = (float)app.win_h * 0.5f - 105.0f,
@@ -757,17 +743,14 @@ int main(void) {
             app.modal_open = false;
         }
 
-        /* Build Z-ordered draw commands */
         memset(fb, 0, sizeof(*fb));
         Palette pal = make_palette(app.dark_theme);
 
         uint32_t q_base_start = fb->quad_count;
-        /* Background */
         push_quad(fb, (FlangeQuad){
             .bounds   = { 0.0f, 0.0f, (float)app.win_w, (float)app.win_h },
             .bg_color = pal.bg,
         });
-        /* Header */
         if (b_header.found) {
             push_quad(fb, (FlangeQuad){
                 .bounds        = b_header.rect,
@@ -776,7 +759,6 @@ int main(void) {
                 .border_color  = pal.border,
             });
         }
-        /* Sidebar */
         if (b_sidebar.found) {
             push_quad(fb, (FlangeQuad){
                 .bounds        = b_sidebar.rect,
@@ -785,7 +767,6 @@ int main(void) {
                 .border_color  = pal.border,
             });
         }
-        /* Status bar */
         if (b_status.found) {
             push_quad(fb, (FlangeQuad){
                 .bounds        = b_status.rect,
@@ -795,14 +776,12 @@ int main(void) {
             });
         }
 
-        /* Sidebar buttons */
         draw_button(fb, ctx, primary_font, &b_btn_file,  "Open File Dialog", &pal);
         draw_button(fb, ctx, primary_font, &b_btn_clip,  "Copy Clipboard",   &pal);
         draw_button(fb, ctx, primary_font, &b_btn_theme, app.dark_theme ? "Switch to Light" : "Switch to Dark", &pal);
         draw_button(fb, ctx, primary_font, &b_btn_modal, app.modal_open ? "Hide Modal" : "Show Modal", &pal);
         draw_button(fb, ctx, primary_font, &b_btn_tex,   app.tex_loaded ? "Cycle TeX Formula" : "Probe TeX Module", &pal);
 
-        /* Card 1: Shadow + linear gradient */
         if (b_card_grad.found) {
             push_quad(fb, (FlangeQuad){
                 .bounds       = { b_card_grad.rect.x, b_card_grad.rect.y + 4.0f, b_card_grad.rect.w, b_card_grad.rect.h },
@@ -823,7 +802,6 @@ int main(void) {
             });
         }
 
-        /* Card 1b: Live TeX Formula (libflange_tex.so) background */
         if (b_card_math.found) {
             push_quad(fb, (FlangeQuad){
                 .bounds        = b_card_math.rect,
@@ -835,7 +813,6 @@ int main(void) {
             });
         }
 
-        /* Card 2: Procedural RGBA8 texture with rounded SDF corners */
         FlangeRect img_rect = { 0.0f, 0.0f, 0.0f, 0.0f };
         uint32_t img_clip = 0;
         if (b_card_tex.found) {
@@ -860,7 +837,6 @@ int main(void) {
             img_clip = b_card_tex.clip_id;
         }
 
-        /* Card 3: Individual border widths (T,R,B,L) */
         if (b_card_borders.found) {
             push_quad(fb, (FlangeQuad){
                 .bounds        = b_card_borders.rect,
@@ -872,7 +848,6 @@ int main(void) {
             });
         }
 
-        /* Card 4: UTF-8 TEXT_INPUT echo box */
         if (b_card_input.found) {
             push_quad(fb, (FlangeQuad){
                 .bounds        = b_card_input.rect,
@@ -883,7 +858,6 @@ int main(void) {
                 .clip_id       = b_card_input.clip_id,
             });
         }
-        /* Scrollbar track + thumb (when content overflows) */
         if (max_scroll > 0.5f) {
             FlangeColor track_col = app.dark_theme
                 ? (FlangeColor){ 1.0f, 1.0f, 1.0f, 0.06f }
@@ -907,13 +881,11 @@ int main(void) {
 
         push_cmd_quads(fb, q_base_start, fb->quad_count - q_base_start);
 
-        /* Layer 2: Procedural image over Card 2 */
         if (tex_handle.generation != 0 && b_card_tex.found) {
             static const float img_radii[4] = { 12.0f, 12.0f, 12.0f, 12.0f };
             push_cmd_image(fb, tex_handle, img_rect, img_radii, img_clip);
         }
 
-        /* Layer 3a: Unclipped chrome text (sidebar buttons + header + status bar) */
         uint32_t g_chrome = 0;
         if (b_header.found) {
             float tag_w = 0.0f, tag_h = 0.0f;
@@ -947,7 +919,6 @@ int main(void) {
         }
         push_cmd_glyphs(fb, g_chrome, fb->glyph_count - g_chrome, 0);
 
-        /* Layer 3b: Scrollable clipped card text */
         uint32_t g_cards = fb->glyph_count;
         FlangeColor white = { 1.0f, 1.0f, 1.0f, 1.0f };
         if (b_card_grad.found) {
@@ -1021,7 +992,6 @@ int main(void) {
         }
         push_cmd_glyphs(fb, g_cards, fb->glyph_count - g_cards, b_scroll.clip_id);
 
-        /* Layer 4: Toggleable Z-order Modal drawn OVER text & images */
         if (app.modal_open) {
             uint32_t q_modal = fb->quad_count;
             push_quad(fb, (FlangeQuad){
@@ -1063,7 +1033,6 @@ int main(void) {
             push_cmd_glyphs(fb, g_modal, fb->glyph_count - g_modal, 0);
         }
 
-        /* Pack arena */
         uint32_t cursor = 0;
         uint32_t clip_count = 0;
         const FlangeRect *clips = flange_layout_clip_rects(&layout, &clip_count);

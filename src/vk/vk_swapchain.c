@@ -534,7 +534,6 @@ FlangeResult flange_vk_draw_frame_ordered(FlangeVk *vk, const FlangeFrameDesc *f
             flange_vk_post_record_intermediate_passes(vk, cmd, f, time_sec);
         }
 
-        /* 1. Swapchain UNDEFINED -> COLOR_ATTACHMENT_OPTIMAL (sync2 idiomático) */
         transition_image(cmd, vk->images[img_idx],
                          VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                          VK_PIPELINE_STAGE_2_NONE, 0,
@@ -571,7 +570,6 @@ FlangeResult flange_vk_draw_frame_ordered(FlangeVk *vk, const FlangeFrameDesc *f
         }
         vkCmdEndRendering(cmd);
 
-        /* 3. COLOR_ATTACHMENT_OPTIMAL -> PRESENT_SRC_KHR (sync2 idiomático) */
         transition_image(cmd, vk->images[img_idx],
                          VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
                          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
@@ -585,7 +583,6 @@ FlangeResult flange_vk_draw_frame_ordered(FlangeVk *vk, const FlangeFrameDesc *f
         return FLANGE_ERR_VULKAN_INIT;
     }
 
-    /* 4. Envia com vkQueueSubmit2 (sinaliza render_finished[img_idx]) */
     VkSemaphoreSubmitInfo wait_sem = {
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO,
         .semaphore = vk->img_available[f],
@@ -623,7 +620,6 @@ FlangeResult flange_vk_draw_frame_ordered(FlangeVk *vk, const FlangeFrameDesc *f
     vk->last_img_idx = img_idx;
     vk->has_presented_image = true;
 
-    /* 5. Apresenta esperando render_finished[img_idx] */
     VkPresentInfoKHR present = {
         .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR,
         .waitSemaphoreCount = 1,
@@ -655,11 +651,6 @@ FlangeResult flange_vk_draw_frame(FlangeVk *vk, const FlangeFrameDesc *frame,
                                   FlangeGlyphAtlas *color_atlas) {
     return flange_vk_draw_frame_ordered(vk, frame, NULL, 0, atlas, color_atlas, 0.0f);
 }
-
-/* =========================================================================
- * Multi-window (Marco C3): FlangeVkWindow compartilha VkDevice, atlas,
- * pipelines e VkPipelineCache do FlangeVk principal.
- * ========================================================================= */
 
 static void win_cleanup_views_and_sems(VkDevice device, FlangeVkWindow *win) {
     if (win->render_finished) {

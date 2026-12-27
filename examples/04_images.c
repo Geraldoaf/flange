@@ -45,7 +45,6 @@ int main(void) {
     cursor = (cursor + 15u) & ~15u;
 
     FlangeQuad quads[4] = {
-        /* 1. Box-shadow analitica via erf */
         {
             .bounds = { 120.0f, 110.0f, 660.0f, 380.0f },
             .corner_radii = { 24.0f, 24.0f, 24.0f, 24.0f },
@@ -54,7 +53,6 @@ int main(void) {
             .flags = DEMO_QUAD_FLAG_SHADOW,
             ._pad = { float_bits(18.0f), float_bits(2.0f) },
         },
-        /* 2. Card principal com bordas individuais (top, right, bottom, left) */
         {
             .bounds = { 120.0f, 100.0f, 660.0f, 380.0f },
             .corner_radii = { 24.0f, 24.0f, 24.0f, 24.0f },
@@ -63,7 +61,6 @@ int main(void) {
             .border_color = { 0.35f, 0.65f, 0.98f, 1.0f },
             .clip_id = 1,
         },
-        /* 3. Gradiente linear diagonal dentro do clip */
         {
             .bounds = { 160.0f, 160.0f, 260.0f, 180.0f },
             .corner_radii = { 18.0f, 18.0f, 18.0f, 18.0f },
@@ -71,9 +68,8 @@ int main(void) {
             .border_color = { 0.56f, 0.24f, 0.94f, 1.0f },
             .clip_id = 1,
             .flags = DEMO_QUAD_FLAG_GRADIENT,
-            ._pad = { float_bits(0.785398f), 0u }, /* 45 deg */
+            ._pad = { float_bits(0.785398f), 0u },
         },
-        /* 4. Placeholder de avatar circular (pronto para flange_image_create + DRAW_IMAGES) */
         {
             .bounds = { 480.0f, 160.0f, 180.0f, 180.0f },
             .corner_radii = { 90.0f, 90.0f, 90.0f, 90.0f },

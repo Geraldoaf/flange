@@ -113,30 +113,23 @@ typedef struct {
     FlangeScrollState scroll_states[FLANGE_LAYOUT_MAX_SCROLL];
 } FlangeLayout;
 
-/* Calcula o tamanho mínimo da arena (em bytes) para comportar max_nodes e max_clips. */
 size_t flange_layout_arena_size(uint32_t max_nodes, uint32_t max_clips);
 
 /* Inicializa o layout usando uma arena de propriedade do caller (zero malloc por frame). */
 FlangeResult flange_layout_init(FlangeLayout *layout, void *arena, size_t arena_bytes,
                                 uint32_t max_nodes, uint32_t max_clips);
 
-/* Inicia um novo frame de layout. */
 void flange_layout_begin(FlangeLayout *layout, float viewport_w, float viewport_h,
                          const FlangeLayoutInput *input);
 
-/* Abre um container (empilha na árvore). */
 FlangeResult flange_layout_open(FlangeLayout *layout, const FlangeLayoutStyle *style);
 
-/* Fecha o container atual. */
 FlangeResult flange_layout_close(FlangeLayout *layout);
 
-/* Adiciona um nó folha (sem filhos). */
 FlangeResult flange_layout_leaf(FlangeLayout *layout, const FlangeLayoutStyle *style);
 
-/* Resolve tamanhos, posições, scroll, clip_rects e hit-testing. */
 FlangeResult flange_layout_end(FlangeLayout *layout);
 
-/* Consultas pós-layout por id (uint64_t). */
 bool flange_layout_get_box(const FlangeLayout *layout, uint64_t id,
                            FlangeLayoutBox *out_box);
 bool flange_layout_is_hovered(const FlangeLayout *layout, uint64_t id);

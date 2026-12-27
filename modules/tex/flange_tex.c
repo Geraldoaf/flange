@@ -392,7 +392,6 @@ static float measure_and_emit(TexCtx *tc, size_t start, size_t end,
                 float bar_top = axis_y - rule_t * 0.5f;
                 float bar_bot = axis_y + rule_t * 0.5f;
 
-                /* Horizontally center numerator & denominator and clear bar vertically. */
                 float num_origin_x = num_bb.valid ? num_bb.min_x : 0.0f;
                 float den_origin_x = den_bb.valid ? den_bb.min_x : 0.0f;
                 float num_dx = cursor_x + (bar_w - num_w) * 0.5f - num_origin_x;
@@ -420,7 +419,6 @@ static float measure_and_emit(TexCtx *tc, size_t start, size_t end,
                 size_t body_s, body_e;
                 parse_group_slice(tc, &body_s, &body_e);
 
-                /* Measure radical symbol width at cursor_x. */
                 uint32_t rad_g = tc->glyph_count;
                 float rad_w = emit_text_run(tc, "\xE2\x88\x9A", cursor_x, baseline_y, size_px);
                 TexBBox rad_bb = measure_emitted_bbox(tc, tc->quad_count, rad_g);
@@ -515,7 +513,6 @@ static float measure_and_emit(TexCtx *tc, size_t start, size_t end,
             atom_w = fmaxf(atom_w, base_bb.max_x - atom_x);
         }
 
-        /* Collect optional _sub and ^sup attached to this same base atom. */
         bool has_sub = false, has_sup = false;
         size_t sub_s = 0, sub_e = 0, sup_s = 0, sup_e = 0;
         for (;;) {
@@ -565,7 +562,6 @@ static float measure_and_emit(TexCtx *tc, size_t start, size_t end,
             }
 
             if (big_center) {
-                /* Center sub below and sup above \sum / \prod. */
                 float block_w = fmaxf(atom_w, fmaxf(sub_w, sup_w));
                 float base_dx = (block_w - atom_w) * 0.5f;
                 shift_range(tc, atom_q, atom_q_end, atom_g, atom_g_end, base_dx, 0.0f);
@@ -592,7 +588,6 @@ static float measure_and_emit(TexCtx *tc, size_t start, size_t end,
                 }
                 total_w = block_w + size_px * 0.22f;
             } else {
-                /* Side-by-side scripts aligned to the same x; advance by max(sub_w, sup_w). */
                 float script_x = atom_x + atom_w + (big_int ? size_px * 0.04f : size_px * 0.02f);
                 float sub_dy   = big_int ? (size_px * 0.36f) : (size_px * 0.30f);
                 float sup_dy   = big_int ? (-size_px * 0.52f) : (-size_px * 0.44f);

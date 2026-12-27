@@ -27,7 +27,6 @@ const (
 	ModuleABIVersion uint32 = 1
 )
 
-// Result mirrors FlangeResult from include/flange.h.
 type Result int32
 
 const (
@@ -55,7 +54,6 @@ func (r Result) Error() string {
 	}
 }
 
-// Quad flags matching FLANGE_QUAD_FLAG_* in include/flange.h.
 const (
 	QuadFlagShadow    uint32 = 1 << 0
 	QuadFlagGradient  uint32 = 1 << 1
@@ -63,7 +61,6 @@ const (
 	QuadFlagArc       uint32 = 1 << 3
 )
 
-// LogLevel mirrors FlangeLogLevel.
 type LogLevel int32
 
 const (
@@ -73,7 +70,6 @@ const (
 	LogError LogLevel = 3
 )
 
-// HitTestResult mirrors FlangeHitTestResult for Client-Side Decorations.
 type HitTestResult int32
 
 const (
@@ -95,7 +91,6 @@ type Handle struct {
 	Generation uint32
 }
 
-// Rect mirrors FlangeRect (16 bytes).
 type Rect struct {
 	X, Y, W, H float32
 }
@@ -120,14 +115,12 @@ func ColorFromRGBHex(rgb uint32) Color {
 	return ColorFromHex((rgb << 8) | 0xFF)
 }
 
-// Glyph mirrors FlangeGlyph (48 bytes).
 type Glyph struct {
 	Bounds Rect
 	UV     Rect
 	Color  Color
 }
 
-// Quad mirrors FlangeQuad (96 bytes).
 type Quad struct {
 	Bounds       Rect
 	CornerRadii  [4]float32
@@ -139,7 +132,6 @@ type Quad struct {
 	_            [2]uint32 // explicit padding to 96 bytes
 }
 
-// DrawCmdKind mirrors FlangeDrawCmdKind.
 type DrawCmdKind uint32
 
 const (
@@ -148,7 +140,6 @@ const (
 	DrawCmdImages DrawCmdKind = 2
 )
 
-// DrawCmd mirrors FlangeDrawCmd for Z-ordered rendering.
 type DrawCmd struct {
 	Kind        DrawCmdKind
 	First       uint32
@@ -161,7 +152,6 @@ type DrawCmd struct {
 	Tint        Color
 }
 
-// GpuTimestamps mirrors FlangeGpuTimestamps.
 type GpuTimestamps struct {
 	QuadsUS  float64
 	TextUS   float64
@@ -204,7 +194,6 @@ func CheckABI() error {
 	return nil
 }
 
-// DefaultLibraryNames lists the standard shared library names searched on Linux.
 func DefaultLibraryNames() []string {
 	return []string{
 		"libflange.so",
@@ -229,7 +218,6 @@ type Library struct {
 	DestroyFn          func(ctx uintptr)
 }
 
-// Validate checks that the runtime library reports the expected ABI version.
 func (l *Library) Validate() error {
 	if l == nil || l.ABIVersionFn == nil {
 		return errors.New("flange/purego: ABIVersionFn not bound")

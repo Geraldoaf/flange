@@ -43,7 +43,7 @@ typedef struct {
     uint32_t    height;      /* altura inicial em pixels lógicos */
     uint32_t    max_fps;     /* 0 = usa o refresh rate do monitor */
     bool        transparent; /* solicita swapchain com alpha se o compositor suportar */
-    bool        borderless;  /* cria janela sem decorações nativas (CSD) */
+    bool        borderless;
     bool        prefer_discrete_gpu; /* false = prefere GPU integrada (menor RAM/bateria) */
 } FlangeConfig;
 
@@ -159,7 +159,7 @@ void flange_window_minimize(FlangeContext *ctx);
 void flange_window_toggle_maximize(FlangeContext *ctx);
 void flange_window_set_fullscreen(FlangeContext *ctx, bool fullscreen);
 
-/* Multi-window sharing one FlangeContext / VkDevice / Glyph Atlas (Marco C3) */
+/* Multi-window sharing one FlangeContext / VkDevice / Glyph Atlas */
 FlangeResult flange_window_create(FlangeContext *ctx, const FlangeConfig *cfg,
                                   FlangeWindow **out_win);
 void         flange_window_destroy(FlangeWindow *win);
@@ -178,7 +178,6 @@ uint32_t flange_shape_text(FlangeContext *ctx, const char *utf8,
                            float x, float baseline_y, FlangeColor color,
                            FlangeGlyph *out_glyphs, uint32_t max_glyphs);
 
-/* Platform, Input & Desktop Polish (Weeks 7 & 12) */
 bool flange_poll_event(FlangeContext *ctx, FlangeEvent *out_event);
 bool flange_set_app_metadata(const char *app_name,
                              const char *app_version,
@@ -199,7 +198,6 @@ bool flange_show_file_dialog(FlangeContext *ctx,
                              FlangeFileDialogCallback callback,
                              void *userdata);
 
-/* Images, Offscreen Post-Processing, GPU Timestamps & Readback */
 FlangeResult flange_image_create(FlangeContext *ctx,
                                  uint32_t width, uint32_t height,
                                  const void *rgba8_pixels,
@@ -210,7 +208,6 @@ FlangeResult flange_image_update(FlangeContext *ctx,
                                  const void *rgba8_pixels);
 void flange_image_destroy(FlangeContext *ctx, FlangeHandle handle);
 
-/* Native SVG Rasterization */
 FlangeResult flange_svg_rasterize(const uint8_t *svg_data,
                                   size_t svg_size,
                                   uint32_t width,
@@ -261,7 +258,6 @@ FlangeResult flange_capture_rgba(FlangeContext *ctx,
                                  uint32_t *out_height,
                                  size_t out_cap_bytes);
 
-/* Multi-font & Text Measurement Helpers (Week 9) */
 typedef struct {
     uint32_t weight; /* peso CSS 100..900 (0 = padrão da fonte / 400) */
     bool     italic; /* true = solicita estilo itálico no fontconfig */

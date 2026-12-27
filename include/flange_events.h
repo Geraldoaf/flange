@@ -22,14 +22,12 @@ typedef enum {
     FLANGE_MOD_NUM   = 1u << 5,
 } FlangeModifiers;
 
-/* Tema de cor preferido do sistema operacional (Dark/Light Mode). */
 typedef enum {
     FLANGE_THEME_UNKNOWN = 0,
     FLANGE_THEME_LIGHT   = 1,
     FLANGE_THEME_DARK    = 2,
 } FlangeTheme;
 
-/* Cursores nativos do sistema (mapeados para SDL_SystemCursor). */
 typedef enum {
     FLANGE_CURSOR_DEFAULT     = 0,
     FLANGE_CURSOR_TEXT        = 1,
@@ -53,13 +51,11 @@ typedef enum {
     FLANGE_DIALOG_OPEN_FOLDER = 2,
 } FlangeFileDialogKind;
 
-/* Filtro opcional de extensoes para dialogos de arquivo. */
 typedef struct {
     const char *name;
     const char *pattern;
 } FlangeFileFilter;
 
-/* Callback disparado pelo SDL3 ao concluir/cancelar um dialogo de arquivo. */
 typedef void (*FlangeFileDialogCallback)(void *userdata,
                                          const char *const *filelist,
                                          int filter);
@@ -81,7 +77,6 @@ typedef enum {
 /* Callback de hit-test em coordenadas logicas relativas a janela. */
 typedef FlangeHitTestResult (*FlangeHitTestFn)(int x, int y, void *userdata);
 
-/* Tipos de eventos normalizados da libflange (Semana 7 + Semana 12). */
 typedef enum {
     FLANGE_EVENT_NONE = 0,
     FLANGE_EVENT_QUIT,
@@ -91,19 +86,16 @@ typedef enum {
     FLANGE_EVENT_FOCUS_LOST,
     FLANGE_EVENT_SYSTEM_THEME_CHANGED,
 
-    /* Teclado e IME UTF-8 */
     FLANGE_EVENT_KEY_DOWN,
     FLANGE_EVENT_KEY_UP,
     FLANGE_EVENT_TEXT_INPUT,
     FLANGE_EVENT_TEXT_EDITING,
 
-    /* Mouse e scroll suave (deltas float fracionarios) */
     FLANGE_EVENT_MOUSE_MOTION,
     FLANGE_EVENT_MOUSE_DOWN,
     FLANGE_EVENT_MOUSE_UP,
     FLANGE_EVENT_MOUSE_WHEEL,
 
-    /* Touch / gestos */
     FLANGE_EVENT_FINGER_DOWN,
     FLANGE_EVENT_FINGER_UP,
     FLANGE_EVENT_FINGER_MOTION,
@@ -111,7 +103,6 @@ typedef enum {
     FLANGE_EVENT_PINCH_UPDATE,
     FLANGE_EVENT_PINCH_END,
 
-    /* Caneta / mesa digitalizadora */
     FLANGE_EVENT_PEN_PROXIMITY_IN,
     FLANGE_EVENT_PEN_PROXIMITY_OUT,
     FLANGE_EVENT_PEN_DOWN,
@@ -119,7 +110,6 @@ typedef enum {
     FLANGE_EVENT_PEN_MOTION,
     FLANGE_EVENT_PEN_AXIS,
 
-    /* Drag & Drop */
     FLANGE_EVENT_DROP_BEGIN,
     FLANGE_EVENT_DROP_FILE,
     FLANGE_EVENT_DROP_TEXT,
@@ -133,33 +123,28 @@ typedef struct {
     uint32_t        window_id;
     uint64_t        timestamp_ns;
 
-    /* Teclado */
-    uint32_t        modifiers;   /* bitmask de FlangeModifiers */
+    uint32_t        modifiers;
     uint32_t        scancode;    /* codigo fisico da tecla */
     uint32_t        keysym;      /* codigo logico (layout-aware) */
     uint8_t         repeat;      /* 1 se for repeticao automatica */
-    uint8_t         button;      /* botao do mouse ou da caneta */
-    uint8_t         clicks;      /* numero de cliques consecutivos */
+    uint8_t         button;
+    uint8_t         clicks;
     uint8_t         _pad0;
 
-    /* Ponteiro, scroll, toque, gesto e dimensao */
     float           x;           /* pos x / wheel x / nova largura */
     float           y;           /* pos y / wheel y / nova altura */
-    float           dx;          /* delta x */
-    float           dy;          /* delta y */
+    float           dx;
+    float           dy;
     float           pressure;    /* pressao [0..1] para toque/caneta */
     float           scale;       /* fator de escala de pinch-to-zoom */
 
-    /* Caneta */
     int32_t         axis;        /* eixo da caneta (SDL_PenAxis) */
-    float           axis_value;  /* valor do eixo */
-    uint32_t        device_id;   /* id de toque/caneta */
+    float           axis_value;
+    uint32_t        device_id;
 
-    /* IME (TEXT_EDITING) */
     int32_t         edit_start;
     int32_t         edit_length;
 
-    /* Tema do sistema */
     FlangeTheme     theme;
 
     /* Payload UTF-8 para TEXT_INPUT, TEXT_EDITING, DROP_FILE e DROP_TEXT */

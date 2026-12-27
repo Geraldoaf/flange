@@ -21,7 +21,6 @@
 #define FLANGE_VK_QUAD_FLAG_UNDERCURL (1u << 2)
 #define FLANGE_VK_QUAD_FLAG_ARC       (1u << 3)
 
-/* Tipos de comando para Z-order rendering nos mesmos SSBOs */
 typedef enum FlangeVkDrawCmdKind {
     FLANGE_VK_CMD_QUADS  = 0,
     FLANGE_VK_CMD_GLYPHS = 1,
@@ -32,15 +31,14 @@ typedef struct FlangeVkDrawCmd {
     FlangeVkDrawCmdKind kind;
     uint32_t            first;
     uint32_t            count;
-    uint32_t            clip_id;      /* usado para glyphs/images */
-    FlangeHandle        image_handle; /* usado quando kind == FLANGE_VK_CMD_IMAGES */
-    FlangeRect          bounds;       /* usado quando kind == FLANGE_VK_CMD_IMAGES */
-    FlangeRect          uv;           /* usado quando kind == FLANGE_VK_CMD_IMAGES */
+    uint32_t            clip_id;
+    FlangeHandle        image_handle;
+    FlangeRect          bounds;
+    FlangeRect          uv;
     float               corner_radii[4];
     FlangeColor         tint;
 } FlangeVkDrawCmd;
 
-/* Timestamps GPU em microssegundos (Semana 14) */
 typedef struct FlangeVkTimestamps {
     double quads_us;
     double text_us;
@@ -192,7 +190,6 @@ typedef struct FlangeVk {
     VkQueue          graphics_queue;
     uint32_t         graphics_family;
 
-    /* Swapchain (recriada no resize) */
     VkSwapchainKHR   swapchain;
     VkFormat         swapchain_format;
     VkExtent2D       swapchain_extent;
@@ -201,7 +198,6 @@ typedef struct FlangeVk {
     VkImageView     *image_views;
     VkSemaphore     *render_finished; /* alocado por imagem da swapchain (image_count) */
 
-    /* Recursos por frame-in-flight (pertencem ao VkDevice) */
     VkCommandPool    cmd_pools[FLANGE_MAX_FRAMES_IN_FLIGHT];
     VkCommandBuffer  cmds[FLANGE_MAX_FRAMES_IN_FLIGHT];
     VkSemaphore      img_available[FLANGE_MAX_FRAMES_IN_FLIGHT];
@@ -210,23 +206,19 @@ typedef struct FlangeVk {
     uint32_t         last_img_idx;
     bool             has_presented_image;
 
-    /* SSBO compartilhado de clip_rects por frame-in-flight */
     VkBuffer         clip_bufs[FLANGE_MAX_FRAMES_IN_FLIGHT];
     VkDeviceMemory   clip_mems[FLANGE_MAX_FRAMES_IN_FLIGHT];
     void            *clip_mapped[FLANGE_MAX_FRAMES_IN_FLIGHT];
     uint32_t         clip_count[FLANGE_MAX_FRAMES_IN_FLIGHT];
 
-    /* GPU Timestamps (VkQueryPool) */
     VkQueryPool      ts_pool;
     float            ts_period_ns;
     bool             ts_supported;
     bool             ts_frame_submitted[FLANGE_MAX_FRAMES_IN_FLIGHT];
     FlangeVkTimestamps last_timestamps;
 
-    /* Fila de destruição adiada */
     FlangeVkDefer    defer;
 
-    /* Pipelines e buffers de renderização */
     VkPipelineCache  pipeline_cache;
     FlangeVkQuad     quad;
     FlangeVkText     text;
@@ -234,7 +226,6 @@ typedef struct FlangeVk {
     FlangeVkPost     post;
 } FlangeVk;
 
-/* Helpers comuns (vk_ctx.c) */
 bool flange_vk_find_memory_type(VkPhysicalDevice phys, uint32_t type_bits,
                                 VkMemoryPropertyFlags props, uint32_t *out_idx);
 bool flange_vk_load_spv(VkDevice device, const char *path, VkShaderModule *out_mod);
@@ -246,12 +237,10 @@ uint32_t flange_vk_upload_clips(FlangeVk *vk, uint32_t frame_idx, const FlangeFr
 FlangeResult flange_vk_get_gpu_timestamps(const FlangeVk *vk, FlangeVkTimestamps *out);
 void flange_vk_read_timestamps_for_frame(FlangeVk *vk, uint32_t frame_idx);
 
-/* Core lifecycle (vk_ctx.c) */
 FlangeResult flange_vk_init(FlangeVk *vk, SDL_Window *window, bool transparent,
                             bool prefer_discrete_gpu);
 void         flange_vk_shutdown(FlangeVk *vk);
 
-/* Swapchain & frame submission (vk_swapchain.c) */
 FlangeResult flange_vk_frame_resources_create(FlangeVk *vk);
 void         flange_vk_frame_resources_destroy(FlangeVk *vk);
 FlangeResult flange_vk_swapchain_create(FlangeVk *vk);
@@ -265,7 +254,6 @@ FlangeResult flange_vk_draw_frame_ordered(FlangeVk *vk, const FlangeFrameDesc *f
                                           FlangeGlyphAtlas *color_atlas,
                                           float time_sec);
 
-/* Multi-window (Marco C3): compartilha VkDevice, atlas, pipelines e VkPipelineCache */
 FlangeResult flange_vk_window_create(FlangeVk *vk, SDL_Window *window, bool transparent,
                                      FlangeVkWindow *out_win);
 void         flange_vk_window_destroy(FlangeVk *vk, FlangeVkWindow *win);
@@ -279,7 +267,6 @@ FlangeResult flange_vk_capture_rgba(FlangeVk *vk, uint8_t *out_rgba,
                                     uint32_t *out_width, uint32_t *out_height,
                                     size_t out_cap_bytes);
 
-/* Uber-Quad SDF (vk_quad.c) */
 FlangeResult flange_vk_quad_init(FlangeVk *vk);
 void         flange_vk_quad_destroy(FlangeVk *vk);
 uint32_t     flange_vk_quad_upload(FlangeVk *vk, uint32_t frame_idx, const FlangeFrameDesc *frame);
@@ -288,7 +275,6 @@ void         flange_vk_quad_draw_range(FlangeVk *vk, VkCommandBuffer cmd, uint32
 void         flange_vk_quad_draw(FlangeVk *vk, VkCommandBuffer cmd,
                                  uint32_t frame_idx, const FlangeFrameDesc *frame);
 
-/* Text & Atlas R8_UNORM (vk_text.c) */
 FlangeResult flange_vk_text_init(FlangeVk *vk);
 void         flange_vk_text_destroy(FlangeVk *vk);
 void         flange_vk_text_upload_if_dirty(FlangeVk *vk, VkCommandBuffer cmd,
@@ -301,7 +287,6 @@ void         flange_vk_text_draw_range(FlangeVk *vk, VkCommandBuffer cmd, uint32
 void         flange_vk_text_draw(FlangeVk *vk, VkCommandBuffer cmd,
                                  uint32_t frame_idx, const FlangeFrameDesc *frame);
 
-/* Image textures with generational FlangeHandle (vk_image.c) */
 FlangeResult flange_vk_image_sys_init(FlangeVk *vk);
 void         flange_vk_image_sys_destroy(FlangeVk *vk);
 FlangeResult flange_vk_image_create(FlangeVk *vk, uint32_t width, uint32_t height,
@@ -319,7 +304,6 @@ static inline uint32_t flange_vk_defer_retire_frame(const FlangeVk *vk) {
     return (vk->current_frame + FLANGE_MAX_FRAMES_IN_FLIGHT - 1u) % FLANGE_MAX_FRAMES_IN_FLIGHT;
 }
 
-/* Optional offscreen post-processing pass (vk_post.c) */
 FlangeResult flange_vk_post_init(FlangeVk *vk);
 void         flange_vk_post_destroy(FlangeVk *vk);
 bool         flange_vk_post_is_active(const FlangeVk *vk);
@@ -337,7 +321,6 @@ void         flange_vk_post_record_intermediate_passes(FlangeVk *vk, VkCommandBu
 void         flange_vk_post_draw(FlangeVk *vk, VkCommandBuffer cmd, uint32_t frame_idx,
                                  float time_sec);
 
-/* Optional Dual Kawase blur (alocado sob demanda em vk_post.c) */
 FlangeResult flange_vk_post_set_blur(FlangeVk *vk, bool enabled, float offset);
 bool         flange_vk_post_blur_is_active(const FlangeVk *vk);
 void         flange_vk_post_record_blur(FlangeVk *vk, VkCommandBuffer cmd,

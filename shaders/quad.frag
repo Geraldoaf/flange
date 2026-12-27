@@ -6,7 +6,7 @@ const uint FLANGE_QUAD_FLAG_UNDERCURL = 4u;
 const uint FLANGE_QUAD_FLAG_ARC       = 8u;
 
 struct ClipRect {
-    vec4 rect;  /* x, y, w, h em pixels */
+    vec4 rect;
     vec4 radii; /* TL, TR, BR, BL em pixels */
 };
 
@@ -49,7 +49,6 @@ float sd_rounded_box(vec2 p, vec2 b, vec4 r) {
     return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r.x;
 }
 
-/* Aproximacao rapida de erf(x) para sombras Gaussianas analiticas (Evan Wallace) */
 vec4 erf_approx(vec4 x) {
     vec4 s = sign(x);
     vec4 a = abs(x);
@@ -160,7 +159,6 @@ void main() {
             float ang = atan(p.y, p.x) - start_ang;
             ang = mod(ang, 6.2831853);
             if (ang > sweep_ang) {
-                /* Rounded caps nas pontas do arco */
                 vec2 cap0 = vec2(cos(start_ang), sin(start_ang)) * mid_r;
                 vec2 cap1 = vec2(cos(start_ang + sweep_ang), sin(start_ang + sweep_ang)) * mid_r;
                 float d_cap = min(length(p - cap0), length(p - cap1)) - half_t;
@@ -191,7 +189,6 @@ void main() {
         float t = dot(v_frag_uv - vec2(0.5), dir) / norm + 0.5;
         color = mix(bg, bd, clamp(t, 0.0, 1.0));
     } else if (any(greaterThan(v_border_widths, vec4(0.0)))) {
-        /* border_widths = (top, right, bottom, left) */
         const float aa = 0.5;
         float top    = (v_border_widths.x == 0.0) ? -aa : v_border_widths.x;
         float right  = (v_border_widths.y == 0.0) ? -aa : v_border_widths.y;

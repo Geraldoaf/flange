@@ -25,7 +25,6 @@ FlangeResult flange_vk_text_init(FlangeVk *vk) {
     VkDeviceSize glyph_bytes = (VkDeviceSize)FLANGE_INITIAL_GLYPHS * sizeof(FlangeGlyph);
     VkDeviceSize clip_bytes  = (VkDeviceSize)FLANGE_MAX_CLIPS * sizeof(FlangeClip);
 
-    /* 1. Textura do Atlas (R8_UNORM, 1024x1024) */
     VkImageCreateInfo ici = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .imageType = VK_IMAGE_TYPE_2D,
@@ -93,7 +92,6 @@ FlangeResult flange_vk_text_init(FlangeVk *vk) {
         return FLANGE_ERR_VULKAN_INIT;
     }
 
-    /* 1b. Textura do Atlas de Color Emojis (R8G8B8A8_SRGB, 512x512) */
     VkImageCreateInfo cici = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .imageType = VK_IMAGE_TYPE_2D,
@@ -147,7 +145,6 @@ FlangeResult flange_vk_text_init(FlangeVk *vk) {
         return FLANGE_ERR_VULKAN_INIT;
     }
 
-    /* 2. Staging buffers + SSBOs de glifos por frame-in-flight (crescem sob demanda) */
     for (uint32_t i = 0; i < FLANGE_MAX_FRAMES_IN_FLIGHT; i++) {
         if (!flange_vk_create_mapped_buffer(vk, atlas_bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
                                             &t->staging_bufs[i], &t->staging_mems[i], &t->staging_mapped[i]) ||
@@ -161,11 +158,6 @@ FlangeResult flange_vk_text_init(FlangeVk *vk) {
         t->glyph_caps[i] = FLANGE_INITIAL_GLYPHS;
     }
 
-    /* 3. Descriptor Set Layout:
-     *    binding 0 = SSBO glifos (vertex)
-     *    binding 1 = atlas R8 sampler2D (fragment)
-     *    binding 2 = SSBO clip_rects (fragment)
-     *    binding 3 = color atlas RGBA8 sampler2D (fragment) */
     VkDescriptorSetLayoutBinding binds[4] = {
         {
             .binding = 0,
@@ -291,7 +283,6 @@ FlangeResult flange_vk_text_init(FlangeVk *vk) {
         vkUpdateDescriptorSets(vk->device, 4, writes, 0, NULL);
     }
 
-    /* 4. Pipeline Layout + Graphics Pipeline (Dynamic Rendering + premultiplied alpha) */
     VkPushConstantRange push = {
         .stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
         .offset = 0,
@@ -622,7 +613,6 @@ void flange_vk_text_upload_if_dirty(FlangeVk *vk, VkCommandBuffer cmd,
     };
     vkCmdPipelineBarrier2(cmd, &dep_pre);
 
-    /* 2. Copia staging buffer -> VkImage (regiao dirty) */
     VkBufferImageCopy region = {
         .bufferOffset = 0,
         .bufferRowLength = 0,
@@ -639,7 +629,6 @@ void flange_vk_text_upload_if_dirty(FlangeVk *vk, VkCommandBuffer cmd,
     vkCmdCopyBufferToImage(cmd, t->staging_bufs[frame_idx], t->atlas_img,
                            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
 
-    /* 3. Post-copy barrier: TRANSFER_DST -> READ_ONLY para Fragment Shader */
     VkImageMemoryBarrier2 post = {
         .sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2,
         .srcStageMask = VK_PIPELINE_STAGE_2_TRANSFER_BIT,

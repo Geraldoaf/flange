@@ -48,7 +48,7 @@ int main(void) {
                 case FLANGE_EVENT_KEY_DOWN:
                     printf("KEY_DOWN scancode=%u keysym=0x%x mods=0x%x repeat=%u\n",
                            ev.scancode, ev.keysym, ev.modifiers, ev.repeat);
-                    if (ev.keysym == 27u) { /* ESC */
+                    if (ev.keysym == 27u) {
                         flange_destroy(ctx);
                         return 0;
                     } else if (ev.keysym == 'c' || ev.keysym == 'C') {

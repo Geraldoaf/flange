@@ -1,8 +1,8 @@
 #version 450
 
 struct FlangeGlyph {
-    vec4 bounds; /* x, y, w, h em pixels */
-    vec4 uv;     /* u0, v0, u1, v1 no atlas */
+    vec4 bounds;
+    vec4 uv;
     vec4 color;  /* sRGB straight alpha */
 };
 
