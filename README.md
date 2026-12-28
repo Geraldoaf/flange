@@ -53,10 +53,37 @@
 
 - **OS** — Linux (Wayland/X11 via SDL3).
 - **Build tools** — CMake `>= 3.25`, a C17/C++17 compiler (GCC or Clang) and `glslc` (GLSL 450 to Vulkan 1.3 SPIR-V).
-- **Required dependencies** — `SDL3` (`SDL3Config.cmake`), `Vulkan 1.3` (headers and loader) and `pkg-config` with `freetype2`, `harfbuzz` and `fontconfig`.
+- **Required dependencies** — `SDL3` (uses the system package when available; otherwise automatically fetched and built via CMake `FetchContent` with `FLANGE_FETCH_SDL3=ON`), `Vulkan 1.3` (headers and loader) and `pkg-config` with `freetype2`, `harfbuzz` and `fontconfig`.
 - **Optional dependencies**:
   - `librsvg-2.0` and `cairo` for `FLANGE_ENABLE_SVG=ON` (off by default).
   - **Go** toolchain (`go.mod` specifies `go 1.27.4`) only for `bindings/go` (`CGO_ENABLED=1`) or `bindings/go/purego` (`CGO_ENABLED=0`).
+
+#### Installing dependencies by distro
+
+> On LTS distros where `libsdl3-dev` is not available in `apt`, do not include it in the same install command so the remaining packages are not aborted — CMake will fetch and build SDL3 automatically.
+
+- **Ubuntu 24.04 / Zorin OS 18 / Linux Mint 22 / Debian 12** (without `libsdl3-dev`):
+  ```bash
+  sudo apt install -y build-essential cmake pkg-config glslc \
+    libvulkan-dev libfreetype-dev libharfbuzz-dev libfontconfig1-dev \
+    libwayland-dev libxkbcommon-dev libx11-dev libxext-dev libxrandr-dev \
+    libxi-dev libxfixes-dev libxcursor-dev libxss-dev libdbus-1-dev
+  ```
+- **Ubuntu 25.04+ / Debian 13+**:
+  ```bash
+  sudo apt install -y build-essential cmake pkg-config glslc libsdl3-dev \
+    libvulkan-dev libfreetype-dev libharfbuzz-dev libfontconfig1-dev
+  ```
+- **Fedora**:
+  ```bash
+  sudo dnf install -y gcc-c++ cmake pkgconf-pkg-config glslc SDL3-devel \
+    vulkan-loader-devel vulkan-headers freetype-devel harfbuzz-devel fontconfig-devel
+  ```
+- **Arch Linux**:
+  ```bash
+  sudo pacman -S --needed base-devel cmake pkgconf shaderc sdl3 \
+    vulkan-headers vulkan-icd-loader freetype2 harfbuzz fontconfig
+  ```
 
 ### Build and test
 
@@ -89,6 +116,7 @@ LSAN_OPTIONS=suppressions=$(pwd)/lsan.supp ctest --test-dir build-debug --output
 | `FLANGE_ENABLE_SHADER_HOTRELOAD` | `OFF` | Define `FLANGE_ENABLE_SHADER_HOTRELOAD=1` |
 | `FLANGE_BUILD_TEX` | `OFF` | Build optional `libflange_tex.so` module |
 | `FLANGE_BUILD_MEDIA` | `OFF` | Build optional `libflange_media.so` module |
+| `FLANGE_FETCH_SDL3` | `ON` | Fetch and build SDL3 via `FetchContent` if not found on the system |
 
 ### Install and integration (CMake / `pkg-config`)
 

@@ -53,10 +53,37 @@ A `libflange` é uma biblioteca independente de renderização 2D/UI em **C17**.
 
 - **SO** — Linux (Wayland/X11 via SDL3).
 - **Ferramentas de build** — CMake `>= 3.25`, compilador C17/C++17 (GCC ou Clang) e `glslc` (GLSL 450 para SPIR-V Vulkan 1.3).
-- **Dependências obrigatórias** — `SDL3` (`SDL3Config.cmake`), `Vulkan 1.3` (headers e loader) e `pkg-config` com `freetype2`, `harfbuzz` e `fontconfig`.
+- **Dependências obrigatórias** — `SDL3` (usa o pacote do sistema quando instalado; se não encontrado, baixa e compila automaticamente via CMake `FetchContent` com `FLANGE_FETCH_SDL3=ON`), `Vulkan 1.3` (headers e loader) e `pkg-config` com `freetype2`, `harfbuzz` e `fontconfig`.
 - **Dependências opcionais**:
   - `librsvg-2.0` e `cairo` para `FLANGE_ENABLE_SVG=ON` (desligado por padrão).
   - Toolchain **Go** (`go.mod` declara `go 1.27.4`) apenas para `bindings/go` (`CGO_ENABLED=1`) ou `bindings/go/purego` (`CGO_ENABLED=0`).
+
+#### Instalação de dependências por distro
+
+> Em distros LTS onde `libsdl3-dev` não existe no `apt`, não inclua o pacote no mesmo comando para não abortar a instalação dos demais — o CMake baixa e compila o SDL3 automaticamente.
+
+- **Ubuntu 24.04 / Zorin OS 18 / Linux Mint 22 / Debian 12** (sem `libsdl3-dev`):
+  ```bash
+  sudo apt install -y build-essential cmake pkg-config glslc \
+    libvulkan-dev libfreetype-dev libharfbuzz-dev libfontconfig1-dev \
+    libwayland-dev libxkbcommon-dev libx11-dev libxext-dev libxrandr-dev \
+    libxi-dev libxfixes-dev libxcursor-dev libxss-dev libdbus-1-dev
+  ```
+- **Ubuntu 25.04+ / Debian 13+**:
+  ```bash
+  sudo apt install -y build-essential cmake pkg-config glslc libsdl3-dev \
+    libvulkan-dev libfreetype-dev libharfbuzz-dev libfontconfig1-dev
+  ```
+- **Fedora**:
+  ```bash
+  sudo dnf install -y gcc-c++ cmake pkgconf-pkg-config glslc SDL3-devel \
+    vulkan-loader-devel vulkan-headers freetype-devel harfbuzz-devel fontconfig-devel
+  ```
+- **Arch Linux**:
+  ```bash
+  sudo pacman -S --needed base-devel cmake pkgconf shaderc sdl3 \
+    vulkan-headers vulkan-icd-loader freetype2 harfbuzz fontconfig
+  ```
 
 ### Compilação e testes
 
@@ -89,6 +116,7 @@ LSAN_OPTIONS=suppressions=$(pwd)/lsan.supp ctest --test-dir build-debug --output
 | `FLANGE_ENABLE_SHADER_HOTRELOAD` | `OFF` | Define `FLANGE_ENABLE_SHADER_HOTRELOAD=1` |
 | `FLANGE_BUILD_TEX` | `OFF` | Compila o módulo opcional `libflange_tex.so` |
 | `FLANGE_BUILD_MEDIA` | `OFF` | Compila o módulo opcional `libflange_media.so` |
+| `FLANGE_FETCH_SDL3` | `ON` | Baixa e compila o SDL3 via `FetchContent` se não encontrado no sistema |
 
 ### Instalação e integração (CMake / `pkg-config`)
 
