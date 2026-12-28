@@ -44,6 +44,7 @@ void         flange_platform_minimize(FlangeContext *ctx);
 void         flange_platform_toggle_maximize(FlangeContext *ctx);
 void         flange_platform_set_fullscreen(FlangeContext *ctx, bool fullscreen);
 bool         flange_platform_set_backdrop_blur(FlangeContext *ctx, bool enabled);
+bool         flange_platform_set_backdrop_blur_ex(FlangeContext *ctx, bool enabled, float corner_radius);
 FlangeResult flange_platform_set_icon(FlangeContext *ctx,
                                       uint32_t width, uint32_t height,
                                       const void *rgba8_pixels);

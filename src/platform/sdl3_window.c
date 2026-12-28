@@ -1,6 +1,8 @@
 #include "flange_events.h"
 #include "flange_internal.h"
+#include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #ifdef FLANGE_HAS_WAYLAND
@@ -30,6 +32,13 @@ typedef struct {
     int32_t         csd_resize_border;
     int32_t         csd_exclude_left;
     int32_t         csd_exclude_right;
+    bool            blur_enabled;
+    float           blur_corner_radius;
+    int             blur_last_w;
+    int             blur_last_h;
+#ifdef FLANGE_HAS_WAYLAND
+    struct wl_compositor *wl_compositor;
+#endif
 } FlangePlatformState;
 
 static FlangePlatformState g_platform = {0};
@@ -180,6 +189,11 @@ static bool translate_sdl_event(FlangeContext *ctx, const SDL_Event *sdl_ev, Fla
             out->x = (float)lw;
             out->y = (float)lh;
             out->scale = display_scale;
+            if (g_platform.blur_enabled && g_platform.blur_corner_radius > 0.0f &&
+                ctx->window && sdl_ev->window.windowID == SDL_GetWindowID(ctx->window) &&
+                (lw != g_platform.blur_last_w || lh != g_platform.blur_last_h)) {
+                (void)flange_platform_set_backdrop_blur_ex(ctx, true, g_platform.blur_corner_radius);
+            }
             flange_platform_request_redraw(ctx);
             return true;
         }
@@ -487,7 +501,15 @@ void flange_platform_shutdown(FlangeContext *ctx) {
                                    0, NULL, 1, WL_MARSHAL_FLAG_DESTROY);
             ctx->wl_bg_effect = NULL;
         }
+        if (g_platform.wl_compositor) {
+            wl_compositor_destroy(g_platform.wl_compositor);
+            g_platform.wl_compositor = NULL;
+        }
 #endif
+        g_platform.blur_enabled = false;
+        g_platform.blur_corner_radius = 0.0f;
+        g_platform.blur_last_w = 0;
+        g_platform.blur_last_h = 0;
         (void)SDL_StopTextInput(ctx->window);
         SDL_DestroyWindow(ctx->window);
         ctx->window = NULL;
@@ -929,10 +951,66 @@ static const struct wl_registry_listener flange_blur_registry_listener = {
 };
 #endif
 
+#ifdef FLANGE_HAS_WAYLAND
+static void fill_rounded_wl_region(struct wl_region *reg, int w, int h, float corner_radius) {
+    if (!reg) {
+        return;
+    }
+    if (corner_radius <= 0.0f || w <= 0 || h <= 0) {
+        wl_region_add(reg, 0, 0, 0x3fffffff, 0x3fffffff);
+        return;
+    }
+    int r = (int)(corner_radius + 0.5f);
+    int max_r = (w < h ? w : h) / 2;
+    if (r > max_r) {
+        r = max_r;
+    }
+    if (r <= 0) {
+        wl_region_add(reg, 0, 0, w, h);
+        return;
+    }
+
+    if (h > 2 * r) {
+        wl_region_add(reg, 0, r, w, h - 2 * r);
+    }
+    float rf = (float)r;
+    float r2 = rf * rf;
+    for (int row = 0; row < r; row++) {
+        float dy = rf - ((float)row + 0.5f);
+        float dx = sqrtf(fmaxf(0.0f, r2 - dy * dy));
+        int inset = (int)ceilf(rf - dx);
+        int span_w = w - 2 * inset;
+        if (span_w > 0) {
+            wl_region_add(reg, inset, row, span_w, 1);
+            wl_region_add(reg, inset, h - 1 - row, span_w, 1);
+        }
+    }
+}
+#endif
+
 bool flange_platform_set_backdrop_blur(FlangeContext *ctx, bool enabled) {
+    return flange_platform_set_backdrop_blur_ex(ctx, enabled, 0.0f);
+}
+
+bool flange_platform_set_backdrop_blur_ex(FlangeContext *ctx, bool enabled, float corner_radius) {
     if (!ctx || !ctx->window) {
         return false;
     }
+
+    if (corner_radius < 0.0f) {
+        corner_radius = 0.0f;
+    }
+
+    int lw = 0, lh = 0;
+    (void)SDL_GetWindowSize(ctx->window, &lw, &lh);
+    float eff_radius = (SDL_GetWindowFlags(ctx->window) & SDL_WINDOW_FULLSCREEN)
+                           ? 0.0f
+                           : corner_radius;
+
+    g_platform.blur_enabled = enabled;
+    g_platform.blur_corner_radius = corner_radius;
+    g_platform.blur_last_w = lw;
+    g_platform.blur_last_h = lh;
 
     SDL_PropertiesID props = SDL_GetWindowProperties(ctx->window);
 
@@ -942,6 +1020,30 @@ bool flange_platform_set_backdrop_blur(FlangeContext *ctx, bool enabled) {
     struct wl_surface *wl_surf = (struct wl_surface *)SDL_GetPointerProperty(
         props, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, NULL);
     if (wl_dpy && wl_surf) {
+        /* Fast path: reuse cached wl_bg_effect + wl_compositor without roundtrip */
+        if (ctx->wl_bg_effect && g_platform.wl_compositor) {
+            struct wl_proxy *bg_surf = (struct wl_proxy *)ctx->wl_bg_effect;
+            bool ok = false;
+            if (enabled) {
+                struct wl_region *blur_reg = wl_compositor_create_region(g_platform.wl_compositor);
+                if (blur_reg) {
+                    fill_rounded_wl_region(blur_reg, lw, lh, eff_radius);
+                    wl_proxy_marshal_flags(bg_surf, 1, NULL, 1, 0, blur_reg);
+                    wl_region_destroy(blur_reg);
+                    wl_surface_commit(wl_surf);
+                    ok = true;
+                }
+            } else {
+                wl_proxy_marshal_flags(bg_surf, 1, NULL, 1, 0, NULL);
+                wl_surface_commit(wl_surf);
+                ok = true;
+            }
+            if (ok) {
+                wl_display_flush(wl_dpy);
+            }
+            return ok;
+        }
+
         struct wl_registry *reg = wl_display_get_registry(wl_dpy);
         if (!reg) {
             return false;
@@ -954,6 +1056,12 @@ bool flange_platform_set_backdrop_blur(FlangeContext *ctx, bool enabled) {
         wl_registry_add_listener(reg, &flange_blur_registry_listener, &state);
         wl_display_roundtrip(wl_dpy);
 
+        if (state.compositor && !g_platform.wl_compositor) {
+            g_platform.wl_compositor = state.compositor;
+            state.compositor = NULL;
+        }
+        struct wl_compositor *comp = g_platform.wl_compositor ? g_platform.wl_compositor : state.compositor;
+
         bool ok = false;
         if (state.ext_blur_manager || ctx->wl_bg_effect) {
             if (!ctx->wl_bg_effect && state.ext_blur_manager) {
@@ -964,10 +1072,10 @@ bool flange_platform_set_backdrop_blur(FlangeContext *ctx, bool enabled) {
             struct wl_proxy *bg_surf = (struct wl_proxy *)ctx->wl_bg_effect;
             if (bg_surf) {
                 if (enabled) {
-                    if (state.compositor) {
-                        struct wl_region *blur_reg = wl_compositor_create_region(state.compositor);
+                    if (comp) {
+                        struct wl_region *blur_reg = wl_compositor_create_region(comp);
                         if (blur_reg) {
-                            wl_region_add(blur_reg, 0, 0, 0x3fffffff, 0x3fffffff);
+                            fill_rounded_wl_region(blur_reg, lw, lh, eff_radius);
                             wl_proxy_marshal_flags(bg_surf, 1, NULL, 1, 0, blur_reg);
                             wl_region_destroy(blur_reg);
                             wl_surface_commit(wl_surf);
@@ -986,8 +1094,19 @@ bool flange_platform_set_backdrop_blur(FlangeContext *ctx, bool enabled) {
                     state.blur_manager, 0, &flange_kde_blur_interface,
                     1, 0, NULL, wl_surf);
                 if (blur) {
-                    /* set_region(NULL) = blur entire window surface */
-                    wl_proxy_marshal_flags(blur, 1, NULL, 1, 0, NULL);
+                    if (eff_radius > 0.0f && comp && lw > 0 && lh > 0) {
+                        struct wl_region *blur_reg = wl_compositor_create_region(comp);
+                        if (blur_reg) {
+                            fill_rounded_wl_region(blur_reg, lw, lh, eff_radius);
+                            wl_proxy_marshal_flags(blur, 1, NULL, 1, 0, blur_reg);
+                            wl_region_destroy(blur_reg);
+                        } else {
+                            wl_proxy_marshal_flags(blur, 1, NULL, 1, 0, NULL);
+                        }
+                    } else {
+                        /* set_region(NULL) = blur entire window surface */
+                        wl_proxy_marshal_flags(blur, 1, NULL, 1, 0, NULL);
+                    }
                     /* commit */
                     wl_proxy_marshal_flags(blur, 0, NULL, 1, 0);
                     /* release */
@@ -1026,7 +1145,52 @@ bool flange_platform_set_backdrop_blur(FlangeContext *ctx, bool enabled) {
     if (x_dpy && x_win != 0) {
         Atom atom = XInternAtom(x_dpy, "_KDE_NET_WM_BLUR_BEHIND_REGION", False);
         if (enabled) {
-            XChangeProperty(x_dpy, x_win, atom, XA_CARDINAL, 32, PropModeReplace, NULL, 0);
+            if (eff_radius > 0.0f && lw > 0 && lh > 0) {
+                int r = (int)(eff_radius + 0.5f);
+                int max_r = (lw < lh ? lw : lh) / 2;
+                if (r > max_r) r = max_r;
+                if (r > 0) {
+                    size_t max_rects = (size_t)(2 * r + 1);
+                    unsigned long *rects = malloc(max_rects * 4u * sizeof(unsigned long));
+                    if (rects) {
+                        size_t n = 0;
+                        if (lh > 2 * r) {
+                            rects[n * 4u + 0u] = 0ul;
+                            rects[n * 4u + 1u] = (unsigned long)r;
+                            rects[n * 4u + 2u] = (unsigned long)lw;
+                            rects[n * 4u + 3u] = (unsigned long)(lh - 2 * r);
+                            n++;
+                        }
+                        float rf = (float)r;
+                        float r2 = rf * rf;
+                        for (int row = 0; row < r; row++) {
+                            float dy = rf - ((float)row + 0.5f);
+                            float dx = sqrtf(fmaxf(0.0f, r2 - dy * dy));
+                            int inset = (int)ceilf(rf - dx);
+                            int span_w = lw - 2 * inset;
+                            if (span_w > 0) {
+                                rects[n * 4u + 0u] = (unsigned long)inset;
+                                rects[n * 4u + 1u] = (unsigned long)row;
+                                rects[n * 4u + 2u] = (unsigned long)span_w;
+                                rects[n * 4u + 3u] = 1ul;
+                                n++;
+                                rects[n * 4u + 0u] = (unsigned long)inset;
+                                rects[n * 4u + 1u] = (unsigned long)(lh - 1 - row);
+                                rects[n * 4u + 2u] = (unsigned long)span_w;
+                                rects[n * 4u + 3u] = 1ul;
+                                n++;
+                            }
+                        }
+                        XChangeProperty(x_dpy, x_win, atom, XA_CARDINAL, 32,
+                                        PropModeReplace, (const unsigned char *)rects, (int)(n * 4u));
+                        free(rects);
+                    }
+                } else {
+                    XChangeProperty(x_dpy, x_win, atom, XA_CARDINAL, 32, PropModeReplace, NULL, 0);
+                }
+            } else {
+                XChangeProperty(x_dpy, x_win, atom, XA_CARDINAL, 32, PropModeReplace, NULL, 0);
+            }
         } else {
             XDeleteProperty(x_dpy, x_win, atom);
         }
@@ -1036,7 +1200,6 @@ bool flange_platform_set_backdrop_blur(FlangeContext *ctx, bool enabled) {
 #endif
 
     (void)props;
-    (void)enabled;
     return false;
 }
 

@@ -5,6 +5,15 @@ All notable changes to `libflange` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.3] - 2026-12-28
+
+### Added
+- `flange_window_set_backdrop_blur_ex(ctx, enabled, corner_radius)` C API and Go CGO helper `(*Context).SetBackdropBlurEx(enabled, cornerRadius)` to specify rounded corner radius for native backdrop blur.
+
+### Fixed
+- Wayland (`ext_background_effect_manager_v1` / `org_kde_kwin_blur_manager`) and X11 (`_KDE_NET_WM_BLUR_BEHIND_REGION`) backdrop blur regions now approximate rounded corners with horizontal 1 px strips (`ceilf(r - sqrtf(r^2 - dy^2))`) so blur does not bleed outside rounded transparent windows.
+- Cached `wl_compositor` proxy to avoid Wayland registry roundtrips and automatically update the rounded blur region on window resize (auto-disabling corner radius in fullscreen).
+
 ## [0.1.2] - 2026-12-28
 
 ### Added

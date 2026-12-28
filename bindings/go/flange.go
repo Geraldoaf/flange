@@ -366,6 +366,13 @@ func (c *Context) SetBackdropBlur(enabled bool) bool {
 	return bool(C.flange_window_set_backdrop_blur(c.ptr, C.bool(enabled)))
 }
 
+func (c *Context) SetBackdropBlurEx(enabled bool, cornerRadius float32) bool {
+	if c.ptr == nil {
+		return false
+	}
+	return bool(C.flange_window_set_backdrop_blur_ex(c.ptr, C.bool(enabled), C.float(cornerRadius)))
+}
+
 func (c *Context) WaitEvents() bool { return bool(C.flange_wait_events(c.ptr)) }
 func (c *Context) Wake()            { C.flange_wake(c.ptr) }
 func (c *Context) RequestRedraw()   { C.flange_request_redraw(c.ptr) }

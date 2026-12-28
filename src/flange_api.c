@@ -167,10 +167,14 @@ void flange_window_set_fullscreen(FlangeContext *ctx, bool fullscreen) {
 }
 
 bool flange_window_set_backdrop_blur(FlangeContext *ctx, bool enabled) {
+    return flange_window_set_backdrop_blur_ex(ctx, enabled, 0.0f);
+}
+
+bool flange_window_set_backdrop_blur_ex(FlangeContext *ctx, bool enabled, float corner_radius) {
     if (!ctx) {
         return false;
     }
-    return flange_platform_set_backdrop_blur(ctx, enabled);
+    return flange_platform_set_backdrop_blur_ex(ctx, enabled, corner_radius);
 }
 
 FlangeResult flange_window_create(FlangeContext *ctx, const FlangeConfig *cfg,
