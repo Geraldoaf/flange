@@ -161,19 +161,34 @@ typedef struct FlangeVkPost {
     FlangeVkBlur          blur;
 } FlangeVkPost;
 
+typedef struct FlangeVkRetiredSwapchain {
+    VkSwapchainKHR swapchain;
+    uint32_t       image_count;
+    VkImageView   *image_views;
+    VkSemaphore   *render_finished;
+    VkFence       *present_fences;
+    uint32_t       frames_remaining;
+} FlangeVkRetiredSwapchain;
+
 typedef struct FlangeVkWindow {
-    SDL_Window     *window;
-    bool            transparent;
-    VkSurfaceKHR    surface;
-    VkSwapchainKHR  swapchain;
-    VkFormat        swapchain_format;
-    VkExtent2D      swapchain_extent;
-    uint32_t        image_count;
-    VkImage        *images;
-    VkImageView    *image_views;
-    VkSemaphore    *render_finished; /* alocado por imagem da swapchain (image_count) */
-    bool            can_transfer_src;
-    bool            can_transfer_dst;
+    SDL_Window               *window;
+    bool                      transparent;
+    VkSurfaceKHR              surface;
+    VkSwapchainKHR            swapchain;
+    VkFormat                  swapchain_format;
+    VkExtent2D                swapchain_extent;
+    uint32_t                  image_count;
+    VkImage                  *images;
+    VkImageView              *image_views;
+    VkSemaphore              *render_finished; /* alocado por imagem da swapchain (image_count) */
+    VkFence                  *present_fences;  /* alocado por imagem quando swapchain_maintenance1 ativo */
+    FlangeVkRetiredSwapchain *retired;
+    uint32_t                  retired_count;
+    uint32_t                  retired_cap;
+    uint32_t                  presents_since_recreate;
+    bool                      can_transfer_src;
+    bool                      can_transfer_dst;
+    bool                      swapchain_dirty;
 } FlangeVkWindow;
 
 typedef struct FlangeVk {
@@ -182,6 +197,8 @@ typedef struct FlangeVk {
     bool             device_lost;
     bool             is_srgb_swapchain;
     bool             swapchain_supports_transfer_src;
+    bool             has_swapchain_maintenance1;
+    bool             swapchain_dirty;
 
     VkInstance       instance;
     VkSurfaceKHR     surface;
@@ -190,13 +207,18 @@ typedef struct FlangeVk {
     VkQueue          graphics_queue;
     uint32_t         graphics_family;
 
-    VkSwapchainKHR   swapchain;
-    VkFormat         swapchain_format;
-    VkExtent2D       swapchain_extent;
-    uint32_t         image_count;
-    VkImage         *images;
-    VkImageView     *image_views;
-    VkSemaphore     *render_finished; /* alocado por imagem da swapchain (image_count) */
+    VkSwapchainKHR            swapchain;
+    VkFormat                  swapchain_format;
+    VkExtent2D                swapchain_extent;
+    uint32_t                  image_count;
+    VkImage                  *images;
+    VkImageView              *image_views;
+    VkSemaphore              *render_finished; /* alocado por imagem da swapchain (image_count) */
+    VkFence                  *present_fences;  /* alocado por imagem quando swapchain_maintenance1 ativo */
+    FlangeVkRetiredSwapchain *retired;
+    uint32_t                  retired_count;
+    uint32_t                  retired_cap;
+    uint32_t                  presents_since_recreate;
 
     VkCommandPool    cmd_pools[FLANGE_MAX_FRAMES_IN_FLIGHT];
     VkCommandBuffer  cmds[FLANGE_MAX_FRAMES_IN_FLIGHT];

@@ -1,0 +1,28 @@
+# Changelog
+
+All notable changes to `libflange` will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.1.1] - 2026-12-28
+
+### Added
+- Single-source-of-truth versioning via `VERSION`, generated `flange_version.h`, ELF `VERSION`/`SOVERSION`, and runtime API (`flange_version_string()`, `flange_version_numbers()`).
+- Lock-free swapchain recreation using `oldSwapchain` + deferred retirement with `VK_EXT_swapchain_maintenance1` (`VkSwapchainPresentFenceInfoEXT`) and unextended fallback.
+- Resize event coalescing in SDL3 event queue (`queue_push`).
+- `VK_PRESENT_MODE_MAILBOX_KHR` preference (with `FIFO_KHR` fallback) and avoiding unnecessary 4th swapchain image when `minImageCount >= 3`.
+- Automatic monitor refresh rate detection via SDL3 when `FlangeConfig.max_fps == 0`.
+- Example `12_smooth_resize` to visualize frame times and resize smoothness.
+
+### Changed
+- `recreate_swapchain` and `win_recreate_swapchain` no longer block with `vkDeviceWaitIdle` and recreate at most once per frame via `swapchain_dirty`.
+
+## [0.1.0] - 2026-12-26
+
+### Added
+- Initial C17 + SDL3 + Vulkan 1.3 core library (`libflange.so`).
+- Uber-Quad SDF renderer, HarfBuzz/FreeType2/Fontconfig text engine with Color Emoji atlas, image subsystem, Dual Kawase blur, post-processing pipeline, and GPU timestamps.
+- Core arena-based Flexbox 2D layout engine (`flange_layout.h`).
+- Multi-window (`FlangeWindow*`), borderless CSD, IME, clipboard, native cursors, drag & drop, and XDG file dialogs.
+- Optional on-demand modules (`modules/tex`, `modules/media`), Go CGO and `purego` bindings, and smoke tests.

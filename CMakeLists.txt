@@ -1,8 +1,20 @@
 cmake_minimum_required(VERSION 3.25)
+
+file(READ "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" FLANGE_VERSION_RAW)
+string(STRIP "${FLANGE_VERSION_RAW}" FLANGE_VERSION_RAW)
+
 project(flange
-  VERSION 0.1.0
+  VERSION ${FLANGE_VERSION_RAW}
   DESCRIPTION "Independent 2D/UI library in C17 + SDL3 + Vulkan 1.3"
   LANGUAGES C CXX
+)
+
+set(FLANGE_ABI_VERSION 1)
+
+configure_file(
+  "${CMAKE_CURRENT_SOURCE_DIR}/include/flange_version.h.in"
+  "${CMAKE_CURRENT_BINARY_DIR}/generated/include/flange_version.h"
+  @ONLY
 )
 
 set(CMAKE_C_STANDARD 17)
@@ -67,9 +79,15 @@ endif()
 
 add_library(flange::flange ALIAS flange)
 
+set_target_properties(flange PROPERTIES
+  VERSION ${PROJECT_VERSION}
+  SOVERSION ${FLANGE_ABI_VERSION}
+)
+
 target_include_directories(flange
   PUBLIC
     $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/generated/include>
     $<INSTALL_INTERFACE:include>
   PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -167,7 +185,7 @@ if(FLANGE_BUILD_MEDIA)
 endif()
 
 if(FLANGE_BUILD_EXAMPLES)
-  foreach(ex IN ITEMS 01_window 02_quads 03_text 04_input 04_images 05_shaders 07_showcase 08_v2_features 09_borderless_csd 10_multi_window 11_backdrop_blur)
+  foreach(ex IN ITEMS 01_window 02_quads 03_text 04_input 04_images 05_shaders 07_showcase 08_v2_features 09_borderless_csd 10_multi_window 11_backdrop_blur 12_smooth_resize)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/${ex}.c")
       add_executable(${ex} "examples/${ex}.c")
       target_link_libraries(${ex} PRIVATE flange::flange)
@@ -189,6 +207,9 @@ if(FLANGE_BUILD_EXAMPLES)
   endif()
   if(TARGET 09_borderless_csd AND UNIX AND NOT APPLE)
     target_link_libraries(09_borderless_csd PRIVATE m)
+  endif()
+  if(TARGET 12_smooth_resize AND UNIX AND NOT APPLE)
+    target_link_libraries(12_smooth_resize PRIVATE m)
   endif()
 endif()
 
@@ -223,6 +244,7 @@ install(FILES
   "${CMAKE_CURRENT_SOURCE_DIR}/include/flange_events.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/include/flange_layout.h"
   "${CMAKE_CURRENT_SOURCE_DIR}/include/flange_module.h"
+  "${CMAKE_CURRENT_BINARY_DIR}/generated/include/flange_version.h"
   DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
 )
 

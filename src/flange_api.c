@@ -10,6 +10,16 @@ uint32_t flange_abi_version(void) {
     return FLANGE_ABI_VERSION;
 }
 
+const char *flange_version_string(void) {
+    return FLANGE_VERSION_STRING;
+}
+
+void flange_version_numbers(uint32_t *major, uint32_t *minor, uint32_t *patch) {
+    if (major) *major = (uint32_t)FLANGE_VERSION_MAJOR;
+    if (minor) *minor = (uint32_t)FLANGE_VERSION_MINOR;
+    if (patch) *patch = (uint32_t)FLANGE_VERSION_PATCH;
+}
+
 void flange_set_log_callback(FlangeLogFn fn, void *userdata) {
     g_log_fn = fn;
     g_log_userdata = userdata;

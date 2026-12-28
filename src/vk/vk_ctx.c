@@ -559,19 +559,102 @@ static void timestamp_pool_init(FlangeVk *vk) {
     }
 }
 
+static bool has_ext_in_list(const char *const *list, uint32_t count, const char *name) {
+    for (uint32_t i = 0; i < count; i++) {
+        if (list[i] && strcmp(list[i], name) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool has_instance_extension(const VkExtensionProperties *exts, uint32_t count, const char *name) {
+    for (uint32_t i = 0; i < count; i++) {
+        if (strcmp(exts[i].extensionName, name) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+#ifdef VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME
+static bool device_supports_extension(VkPhysicalDevice dev, const char *name) {
+    uint32_t ext_count = 0;
+    vkEnumerateDeviceExtensionProperties(dev, NULL, &ext_count, NULL);
+    if (ext_count == 0) return false;
+
+    VkExtensionProperties *exts = malloc(ext_count * sizeof(*exts));
+    if (!exts) return false;
+    vkEnumerateDeviceExtensionProperties(dev, NULL, &ext_count, exts);
+
+    bool found = false;
+    for (uint32_t i = 0; i < ext_count; i++) {
+        if (strcmp(exts[i].extensionName, name) == 0) {
+            found = true;
+            break;
+        }
+    }
+    free(exts);
+    return found;
+}
+#endif
+
 FlangeResult flange_vk_init(FlangeVk *vk, SDL_Window *window, bool transparent,
                             bool prefer_discrete_gpu) {
     vk->window = window;
     vk->transparent = transparent;
     vk->device_lost = false;
+    vk->has_swapchain_maintenance1 = false;
     flange_vk_defer_init(&vk->defer);
 
-    Uint32 ext_count = 0;
-    const char *const *exts = SDL_Vulkan_GetInstanceExtensions(&ext_count);
-    if (!exts) {
+    Uint32 sdl_ext_count = 0;
+    const char *const *sdl_exts = SDL_Vulkan_GetInstanceExtensions(&sdl_ext_count);
+    if (!sdl_exts) {
         fprintf(stderr, "flange: SDL_Vulkan_GetInstanceExtensions falhou: %s\n", SDL_GetError());
         return FLANGE_ERR_VULKAN_INIT;
     }
+
+    bool enable_surf_maint1 = false;
+    uint32_t inst_ext_count = sdl_ext_count;
+    const char **inst_exts = malloc(((size_t)sdl_ext_count + 2u) * sizeof(const char *));
+    if (!inst_exts) {
+        return FLANGE_ERR_OUT_OF_MEMORY;
+    }
+    for (uint32_t i = 0; i < sdl_ext_count; i++) {
+        inst_exts[i] = sdl_exts[i];
+    }
+
+#ifdef VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME
+#if defined(VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME) && defined(VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME)
+    {
+        uint32_t avail_count = 0;
+        vkEnumerateInstanceExtensionProperties(NULL, &avail_count, NULL);
+        if (avail_count > 0) {
+            VkExtensionProperties *avail = malloc(avail_count * sizeof(*avail));
+            if (avail) {
+                if (vkEnumerateInstanceExtensionProperties(NULL, &avail_count, avail) == VK_SUCCESS) {
+                    bool has_surf_caps2 = has_instance_extension(avail, avail_count,
+                                                                 VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME);
+                    bool has_surf_maint1 = has_instance_extension(avail, avail_count,
+                                                                  VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME);
+                    if (has_surf_caps2 && has_surf_maint1) {
+                        if (!has_ext_in_list(inst_exts, inst_ext_count,
+                                             VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME)) {
+                            inst_exts[inst_ext_count++] = VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME;
+                        }
+                        if (!has_ext_in_list(inst_exts, inst_ext_count,
+                                             VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME)) {
+                            inst_exts[inst_ext_count++] = VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME;
+                        }
+                        enable_surf_maint1 = true;
+                    }
+                }
+                free(avail);
+            }
+        }
+    }
+#endif
+#endif
 
     const char *validation = "VK_LAYER_KHRONOS_validation";
     uint32_t layer_count = 0;
@@ -595,11 +678,13 @@ FlangeResult flange_vk_init(FlangeVk *vk, SDL_Window *window, bool transparent,
         .pApplicationInfo = &app,
         .enabledLayerCount = layer_count,
         .ppEnabledLayerNames = layer_count ? &validation : NULL,
-        .enabledExtensionCount = ext_count,
-        .ppEnabledExtensionNames = exts,
+        .enabledExtensionCount = inst_ext_count,
+        .ppEnabledExtensionNames = inst_exts,
     };
 
-    if (vkCreateInstance(&inst_ci, NULL, &vk->instance) != VK_SUCCESS) {
+    VkResult inst_res = vkCreateInstance(&inst_ci, NULL, &vk->instance);
+    free(inst_exts);
+    if (inst_res != VK_SUCCESS) {
         fprintf(stderr, "flange: vkCreateInstance falhou\n");
         return FLANGE_ERR_VULKAN_INIT;
     }
@@ -631,14 +716,41 @@ FlangeResult flange_vk_init(FlangeVk *vk, SDL_Window *window, bool transparent,
         .shaderDemoteToHelperInvocation = VK_TRUE,
     };
 
-    const char *dev_exts[] = { VK_KHR_SWAPCHAIN_EXTENSION_NAME };
+    const char *dev_exts[2];
+    uint32_t dev_ext_count = 0;
+    dev_exts[dev_ext_count++] = VK_KHR_SWAPCHAIN_EXTENSION_NAME;
+
+#ifdef VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME
+    VkPhysicalDeviceSwapchainMaintenance1FeaturesEXT maint1_feat = {
+        .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_EXT,
+    };
+    if (enable_surf_maint1 &&
+        device_supports_extension(vk->physical_device, VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME)) {
+        VkPhysicalDeviceSwapchainMaintenance1FeaturesEXT q_maint1 = {
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_EXT,
+        };
+        VkPhysicalDeviceFeatures2 q_feat2 = {
+            .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2,
+            .pNext = &q_maint1,
+        };
+        vkGetPhysicalDeviceFeatures2(vk->physical_device, &q_feat2);
+        if (q_maint1.swapchainMaintenance1 == VK_TRUE) {
+            maint1_feat.swapchainMaintenance1 = VK_TRUE;
+            feat13.pNext = &maint1_feat;
+            dev_exts[dev_ext_count++] = VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME;
+            vk->has_swapchain_maintenance1 = true;
+        }
+    }
+#else
+    (void)enable_surf_maint1;
+#endif
 
     VkDeviceCreateInfo dev_ci = {
         .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
         .pNext = &feat13,
         .queueCreateInfoCount = 1,
         .pQueueCreateInfos = &queue_ci,
-        .enabledExtensionCount = 1,
+        .enabledExtensionCount = dev_ext_count,
         .ppEnabledExtensionNames = dev_exts,
     };
 

@@ -97,6 +97,16 @@ static void queue_push(const FlangeEvent *ev) {
     if (!ev || ev->type == FLANGE_EVENT_NONE) {
         return;
     }
+    if (ev->type == FLANGE_EVENT_RESIZED) {
+        for (uint32_t i = 0; i < g_platform.count; i++) {
+            uint32_t idx = (g_platform.head + i) % FLANGE_EVENT_QUEUE_CAP;
+            if (g_platform.ring[idx].type == FLANGE_EVENT_RESIZED &&
+                g_platform.ring[idx].window_id == ev->window_id) {
+                g_platform.ring[idx] = *ev;
+                return;
+            }
+        }
+    }
     if (g_platform.count == FLANGE_EVENT_QUEUE_CAP) {
         /* Drop oldest event to keep queue bounded and fresh. */
         g_platform.head = (g_platform.head + 1u) % FLANGE_EVENT_QUEUE_CAP;
@@ -510,13 +520,31 @@ bool flange_platform_set_window_hit_test(FlangeContext *ctx,
     return SDL_SetWindowHitTest(ctx->window, sdl_hit_test_trampoline, NULL);
 }
 
+static uint32_t get_monitor_refresh_hz(SDL_Window *window) {
+    if (window) {
+        SDL_DisplayID disp = SDL_GetDisplayForWindow(window);
+        if (disp != 0) {
+            const SDL_DisplayMode *mode = SDL_GetCurrentDisplayMode(disp);
+            if (mode && mode->refresh_rate > 0.0f) {
+                float hz = mode->refresh_rate + 0.5f;
+                if (hz >= 24.0f && hz <= 1000.0f) {
+                    return (uint32_t)hz;
+                }
+            }
+        }
+    }
+    return 60u;
+}
+
 bool flange_platform_wait_events(FlangeContext *ctx) {
     SDL_Event ev;
 
     if (SDL_GetAtomicInt(&g_platform.redraw_pending) != 0) {
         SDL_SetAtomicInt(&g_platform.redraw_pending, 0);
 
-        uint32_t fps = (ctx->config.max_fps > 0) ? ctx->config.max_fps : 60u;
+        uint32_t fps = (ctx->config.max_fps > 0)
+                           ? ctx->config.max_fps
+                           : get_monitor_refresh_hz(ctx->window);
         Uint64 frame_ns = 1000000000ull / (Uint64)fps;
         Uint64 now_ns = SDL_GetTicksNS();
         Sint32 timeout_ms = 0;

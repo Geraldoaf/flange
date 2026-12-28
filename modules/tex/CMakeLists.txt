@@ -15,6 +15,7 @@ set_target_properties(flange_tex PROPERTIES
 target_include_directories(flange_tex
   PRIVATE
     ${CMAKE_SOURCE_DIR}/include
+    ${CMAKE_BINARY_DIR}/generated/include
 )
 
 if(TARGET PkgConfig::FLANGE_TEXT)

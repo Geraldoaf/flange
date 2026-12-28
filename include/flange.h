@@ -13,9 +13,7 @@ extern "C" {
 #define FLANGE_STATIC_ASSERT(cond, msg) _Static_assert(cond, msg)
 #endif
 
-#define FLANGE_VERSION_MAJOR 0
-#define FLANGE_VERSION_MINOR 1
-#define FLANGE_ABI_VERSION   1u
+#include "flange_version.h"
 
 typedef enum {
     FLANGE_LOG_LEVEL_DEBUG = 0,
@@ -140,6 +138,8 @@ FLANGE_STATIC_ASSERT(sizeof(FlangeColor) == 16, "FlangeColor deve ter 16 bytes")
 FLANGE_STATIC_ASSERT(sizeof(FlangeClip) == 32, "FlangeClip deve ter 32 bytes");
 
 uint32_t flange_abi_version(void);
+const char *flange_version_string(void);
+void flange_version_numbers(uint32_t *major, uint32_t *minor, uint32_t *patch);
 void flange_set_log_callback(FlangeLogFn fn, void *userdata);
 FlangeResult flange_create(const FlangeConfig *cfg, FlangeContext **out_ctx);
 void flange_destroy(FlangeContext *ctx);

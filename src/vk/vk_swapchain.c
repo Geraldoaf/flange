@@ -21,6 +21,29 @@ static VkCompositeAlphaFlagBitsKHR pick_composite_alpha(VkCompositeAlphaFlagsKHR
     return VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
 }
 
+static VkPresentModeKHR pick_present_mode(VkPhysicalDevice phys, VkSurfaceKHR surface) {
+    uint32_t count = 0;
+    if (vkGetPhysicalDeviceSurfacePresentModesKHR(phys, surface, &count, NULL) != VK_SUCCESS ||
+        count == 0) {
+        return VK_PRESENT_MODE_FIFO_KHR;
+    }
+    VkPresentModeKHR *modes = malloc((size_t)count * sizeof(*modes));
+    if (!modes) {
+        return VK_PRESENT_MODE_FIFO_KHR;
+    }
+    VkPresentModeKHR chosen = VK_PRESENT_MODE_FIFO_KHR;
+    if (vkGetPhysicalDeviceSurfacePresentModesKHR(phys, surface, &count, modes) == VK_SUCCESS) {
+        for (uint32_t i = 0; i < count; i++) {
+            if (modes[i] == VK_PRESENT_MODE_MAILBOX_KHR) {
+                chosen = VK_PRESENT_MODE_MAILBOX_KHR;
+                break;
+            }
+        }
+    }
+    free(modes);
+    return chosen;
+}
+
 static void transition_image(VkCommandBuffer cmd, VkImage img,
                              VkImageLayout old_layout, VkImageLayout new_layout,
                              VkPipelineStageFlags2 src_stage, VkAccessFlags2 src_access,
@@ -50,27 +73,140 @@ static void transition_image(VkCommandBuffer cmd, VkImage img,
     vkCmdPipelineBarrier2(cmd, &dep);
 }
 
+static void destroy_swapchain_bundle(VkDevice device, VkSwapchainKHR sc,
+                                     uint32_t count, VkImageView *views,
+                                     VkSemaphore *sems, VkFence *fences) {
+    if (fences) {
+        for (uint32_t i = 0; i < count; i++) {
+            if (fences[i]) {
+                vkDestroyFence(device, fences[i], NULL);
+                fences[i] = VK_NULL_HANDLE;
+            }
+        }
+        free(fences);
+    }
+    if (sems) {
+        for (uint32_t i = 0; i < count; i++) {
+            if (sems[i]) {
+                vkDestroySemaphore(device, sems[i], NULL);
+                sems[i] = VK_NULL_HANDLE;
+            }
+        }
+        free(sems);
+    }
+    if (views) {
+        for (uint32_t i = 0; i < count; i++) {
+            if (views[i]) {
+                vkDestroyImageView(device, views[i], NULL);
+                views[i] = VK_NULL_HANDLE;
+            }
+        }
+        free(views);
+    }
+    if (sc != VK_NULL_HANDLE) {
+        vkDestroySwapchainKHR(device, sc, NULL);
+    }
+}
+
+static bool retire_swapchain(VkDevice device,
+                             FlangeVkRetiredSwapchain **retired,
+                             uint32_t *retired_count,
+                             uint32_t *retired_cap,
+                             VkSwapchainKHR sc,
+                             uint32_t image_count,
+                             VkImageView *image_views,
+                             VkSemaphore *render_finished,
+                             VkFence *present_fences,
+                             uint32_t *presents_since_recreate) {
+    *presents_since_recreate = 0;
+    if (sc == VK_NULL_HANDLE) {
+        destroy_swapchain_bundle(device, VK_NULL_HANDLE, image_count,
+                                 image_views, render_finished, present_fences);
+        return true;
+    }
+
+    if (*retired_count >= *retired_cap) {
+        uint32_t new_cap = (*retired_cap == 0) ? 4u : (*retired_cap * 2u);
+        FlangeVkRetiredSwapchain *next = realloc(*retired, (size_t)new_cap * sizeof(*next));
+        if (!next) {
+            /* Fallback extremo de OOM: nao ha como guardar a entrada aposentada */
+            destroy_swapchain_bundle(device, sc, image_count,
+                                     image_views, render_finished, present_fences);
+            return false;
+        }
+        *retired = next;
+        *retired_cap = new_cap;
+    }
+
+    FlangeVkRetiredSwapchain *r = &(*retired)[(*retired_count)++];
+    r->swapchain = sc;
+    r->image_count = image_count;
+    r->image_views = image_views;
+    r->render_finished = render_finished;
+    r->present_fences = present_fences;
+    r->frames_remaining = FLANGE_MAX_FRAMES_IN_FLIGHT + 1u;
+    return true;
+}
+
+static void collect_retired_swapchains(VkDevice device,
+                                       bool device_lost,
+                                       bool has_maint1,
+                                       FlangeVkRetiredSwapchain *retired,
+                                       uint32_t *retired_count,
+                                       uint32_t presents_since_recreate,
+                                       uint32_t current_image_count,
+                                       bool force_wait) {
+    if (!device || !retired || !retired_count || *retired_count == 0) {
+        return;
+    }
+
+    uint32_t write = 0;
+    for (uint32_t i = 0; i < *retired_count; i++) {
+        FlangeVkRetiredSwapchain *r = &retired[i];
+        bool ready = false;
+
+        if (force_wait) {
+            if (!device_lost && has_maint1 && r->present_fences && r->image_count > 0) {
+                (void)vkWaitForFences(device, r->image_count, r->present_fences,
+                                      VK_TRUE, UINT64_MAX);
+            }
+            ready = true;
+        } else {
+            if (r->frames_remaining > 0) {
+                r->frames_remaining--;
+            }
+            if (r->frames_remaining == 0) {
+                if (has_maint1 && r->present_fences) {
+                    ready = true;
+                    for (uint32_t j = 0; j < r->image_count; j++) {
+                        if (r->present_fences[j] &&
+                            vkGetFenceStatus(device, r->present_fences[j]) != VK_SUCCESS) {
+                            ready = false;
+                            break;
+                        }
+                    }
+                } else {
+                    ready = (presents_since_recreate > current_image_count);
+                }
+            }
+        }
+
+        if (ready) {
+            destroy_swapchain_bundle(device, r->swapchain, r->image_count,
+                                     r->image_views, r->render_finished, r->present_fences);
+        } else {
+            retired[write++] = *r;
+        }
+    }
+    *retired_count = write;
+}
+
 static void swapchain_cleanup_views_and_sems(FlangeVk *vk) {
-    if (vk->render_finished) {
-        for (uint32_t i = 0; i < vk->image_count; i++) {
-            if (vk->render_finished[i]) {
-                vkDestroySemaphore(vk->device, vk->render_finished[i], NULL);
-                vk->render_finished[i] = VK_NULL_HANDLE;
-            }
-        }
-        free(vk->render_finished);
-        vk->render_finished = NULL;
-    }
-    if (vk->image_views) {
-        for (uint32_t i = 0; i < vk->image_count; i++) {
-            if (vk->image_views[i]) {
-                vkDestroyImageView(vk->device, vk->image_views[i], NULL);
-                vk->image_views[i] = VK_NULL_HANDLE;
-            }
-        }
-        free(vk->image_views);
-        vk->image_views = NULL;
-    }
+    destroy_swapchain_bundle(vk->device, VK_NULL_HANDLE, vk->image_count,
+                             vk->image_views, vk->render_finished, vk->present_fences);
+    vk->present_fences = NULL;
+    vk->render_finished = NULL;
+    vk->image_views = NULL;
     free(vk->images);
     vk->images = NULL;
     vk->image_count = 0;
@@ -179,7 +315,7 @@ FlangeResult flange_vk_swapchain_create(FlangeVk *vk) {
     }
     free(fmts);
 
-    uint32_t img_count = caps.minImageCount + 1;
+    uint32_t img_count = (caps.minImageCount >= 3u) ? caps.minImageCount : (caps.minImageCount + 1u);
     if (caps.maxImageCount > 0 && img_count > caps.maxImageCount) {
         img_count = caps.maxImageCount;
     }
@@ -207,7 +343,7 @@ FlangeResult flange_vk_swapchain_create(FlangeVk *vk) {
         .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .preTransform = caps.currentTransform,
         .compositeAlpha = pick_composite_alpha(caps.supportedCompositeAlpha, vk->transparent),
-        .presentMode = VK_PRESENT_MODE_FIFO_KHR,
+        .presentMode = pick_present_mode(vk->physical_device, vk->surface),
         .clipped = VK_TRUE,
         .oldSwapchain = old_sc,
     };
@@ -217,9 +353,22 @@ FlangeResult flange_vk_swapchain_create(FlangeVk *vk) {
         return FLANGE_ERR_VULKAN_INIT;
     }
 
-    swapchain_cleanup_views_and_sems(vk);
+    /* Aposenta o swapchain antigo sem bloquear a GPU (oldSwapchain + retirada diferida) */
     if (old_sc != VK_NULL_HANDLE) {
-        vkDestroySwapchainKHR(vk->device, old_sc, NULL);
+        (void)retire_swapchain(vk->device, &vk->retired, &vk->retired_count, &vk->retired_cap,
+                               old_sc, vk->image_count, vk->image_views,
+                               vk->render_finished, vk->present_fences,
+                               &vk->presents_since_recreate);
+        vk->image_views = NULL;
+        vk->render_finished = NULL;
+        vk->present_fences = NULL;
+        free(vk->images);
+        vk->images = NULL;
+        vk->image_count = 0;
+        vk->has_presented_image = false;
+    } else {
+        swapchain_cleanup_views_and_sems(vk);
+        vk->presents_since_recreate = 0;
     }
 
     vk->swapchain = new_sc;
@@ -236,7 +385,11 @@ FlangeResult flange_vk_swapchain_create(FlangeVk *vk) {
     vk->images = calloc(vk->image_count, sizeof(VkImage));
     vk->image_views = calloc(vk->image_count, sizeof(VkImageView));
     vk->render_finished = calloc(vk->image_count, sizeof(VkSemaphore));
-    if (!vk->images || !vk->image_views || !vk->render_finished) {
+    if (vk->has_swapchain_maintenance1) {
+        vk->present_fences = calloc(vk->image_count, sizeof(VkFence));
+    }
+    if (!vk->images || !vk->image_views || !vk->render_finished ||
+        (vk->has_swapchain_maintenance1 && !vk->present_fences)) {
         return FLANGE_ERR_OUT_OF_MEMORY;
     }
 
@@ -246,6 +399,10 @@ FlangeResult flange_vk_swapchain_create(FlangeVk *vk) {
 
     VkSemaphoreCreateInfo sem_ci = {
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
+    };
+    VkFenceCreateInfo fence_ci = {
+        .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
+        .flags = VK_FENCE_CREATE_SIGNALED_BIT,
     };
     for (uint32_t i = 0; i < vk->image_count; i++) {
         VkImageViewCreateInfo iv_ci = {
@@ -265,6 +422,10 @@ FlangeResult flange_vk_swapchain_create(FlangeVk *vk) {
         if (vkCreateSemaphore(vk->device, &sem_ci, NULL, &vk->render_finished[i]) != VK_SUCCESS) {
             return FLANGE_ERR_VULKAN_INIT;
         }
+        if (vk->present_fences &&
+            vkCreateFence(vk->device, &fence_ci, NULL, &vk->present_fences[i]) != VK_SUCCESS) {
+            return FLANGE_ERR_VULKAN_INIT;
+        }
     }
 
     return FLANGE_OK;
@@ -272,7 +433,19 @@ FlangeResult flange_vk_swapchain_create(FlangeVk *vk) {
 
 void flange_vk_swapchain_destroy(FlangeVk *vk) {
     if (!vk->device) return;
-    if (!vk->device_lost) {
+    if (!vk->device_lost && vk->has_swapchain_maintenance1 && vk->present_fences && vk->image_count > 0) {
+        (void)vkWaitForFences(vk->device, vk->image_count, vk->present_fences,
+                              VK_TRUE, UINT64_MAX);
+    }
+    collect_retired_swapchains(vk->device, vk->device_lost, vk->has_swapchain_maintenance1,
+                               vk->retired, &vk->retired_count,
+                               vk->presents_since_recreate, vk->image_count, true);
+    free(vk->retired);
+    vk->retired = NULL;
+    vk->retired_cap = 0;
+    vk->retired_count = 0;
+
+    if (!vk->device_lost && !vk->has_swapchain_maintenance1) {
         vkDeviceWaitIdle(vk->device);
     }
 
@@ -284,16 +457,11 @@ void flange_vk_swapchain_destroy(FlangeVk *vk) {
     }
     vk->swapchain_extent.width = 0;
     vk->swapchain_extent.height = 0;
+    vk->presents_since_recreate = 0;
 }
 
 static FlangeResult recreate_swapchain(FlangeVk *vk) {
     if (vk->device_lost) {
-        return FLANGE_ERR_VULKAN_INIT;
-    }
-    VkResult idle = vkDeviceWaitIdle(vk->device);
-    if (idle == VK_ERROR_DEVICE_LOST) {
-        vk->device_lost = true;
-        fprintf(stderr, "flange: VK_ERROR_DEVICE_LOST em vkDeviceWaitIdle\n");
         return FLANGE_ERR_VULKAN_INIT;
     }
     FlangeResult res = flange_vk_swapchain_create(vk);
@@ -359,11 +527,12 @@ FlangeResult flange_vk_draw_frame_ordered(FlangeVk *vk, const FlangeFrameDesc *f
         return FLANGE_ERR_VULKAN_INIT;
     }
 
-    if (!vk->swapchain) {
+    if (!vk->swapchain || vk->swapchain_dirty) {
         FlangeResult res = recreate_swapchain(vk);
         if (res != FLANGE_OK || !vk->swapchain) {
             return res;
         }
+        vk->swapchain_dirty = false;
     } else if (vk->window) {
         /* Wayland nao garante OUT_OF_DATE/SUBOPTIMAL no resize/maximize */
         int pw = 0, ph = 0;
@@ -375,6 +544,7 @@ FlangeResult flange_vk_draw_frame_ordered(FlangeVk *vk, const FlangeFrameDesc *f
             if (res != FLANGE_OK || !vk->swapchain) {
                 return res;
             }
+            vk->swapchain_dirty = false;
         }
     }
 
@@ -387,8 +557,11 @@ FlangeResult flange_vk_draw_frame_ordered(FlangeVk *vk, const FlangeFrameDesc *f
         return FLANGE_ERR_VULKAN_INIT;
     }
 
-    /* Seguro destruir recursos adiados e ler timestamps deste frame-in-flight */
+    /* Seguro destruir recursos adiados, swapchains aposentadas e ler timestamps deste frame-in-flight */
     flange_vk_defer_flush_frame(&vk->defer, vk->device, f);
+    collect_retired_swapchains(vk->device, vk->device_lost, vk->has_swapchain_maintenance1,
+                               vk->retired, &vk->retired_count,
+                               vk->presents_since_recreate, vk->image_count, false);
     flange_vk_read_timestamps_for_frame(vk, f);
 
     uint32_t img_idx = 0;
@@ -628,15 +801,37 @@ FlangeResult flange_vk_draw_frame_ordered(FlangeVk *vk, const FlangeFrameDesc *f
         .pSwapchains = &vk->swapchain,
         .pImageIndices = &img_idx,
     };
+#ifdef VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME
+    VkSwapchainPresentFenceInfoEXT present_fence_info = {
+        .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_FENCE_INFO_EXT,
+        .swapchainCount = 1,
+    };
+    if (vk->has_swapchain_maintenance1 && vk->present_fences && vk->present_fences[img_idx]) {
+        VkResult pf_wait = vkWaitForFences(vk->device, 1, &vk->present_fences[img_idx],
+                                           VK_TRUE, UINT64_MAX);
+        if (pf_wait == VK_ERROR_DEVICE_LOST) {
+            vk->device_lost = true;
+            fprintf(stderr, "flange: VK_ERROR_DEVICE_LOST em present_fence\n");
+            return FLANGE_ERR_VULKAN_INIT;
+        }
+        vkResetFences(vk->device, 1, &vk->present_fences[img_idx]);
+        present_fence_info.pFences = &vk->present_fences[img_idx];
+        present.pNext = &present_fence_info;
+    }
+#endif
     VkResult pres = vkQueuePresentKHR(vk->graphics_queue, &present);
     if (pres == VK_ERROR_DEVICE_LOST) {
         vk->device_lost = true;
         fprintf(stderr, "flange: VK_ERROR_DEVICE_LOST em vkQueuePresentKHR\n");
         return FLANGE_ERR_VULKAN_INIT;
     }
+    if (pres == VK_SUCCESS || pres == VK_SUBOPTIMAL_KHR) {
+        vk->presents_since_recreate++;
+    }
     if (pres == VK_ERROR_OUT_OF_DATE_KHR || pres == VK_SUBOPTIMAL_KHR || acq == VK_SUBOPTIMAL_KHR) {
         vk->current_frame = (f + 1) % FLANGE_MAX_FRAMES_IN_FLIGHT;
-        return recreate_swapchain(vk);
+        vk->swapchain_dirty = true;
+        return FLANGE_OK;
     }
     if (pres != VK_SUCCESS) {
         return FLANGE_ERR_VULKAN_INIT;
@@ -653,26 +848,11 @@ FlangeResult flange_vk_draw_frame(FlangeVk *vk, const FlangeFrameDesc *frame,
 }
 
 static void win_cleanup_views_and_sems(VkDevice device, FlangeVkWindow *win) {
-    if (win->render_finished) {
-        for (uint32_t i = 0; i < win->image_count; i++) {
-            if (win->render_finished[i]) {
-                vkDestroySemaphore(device, win->render_finished[i], NULL);
-                win->render_finished[i] = VK_NULL_HANDLE;
-            }
-        }
-        free(win->render_finished);
-        win->render_finished = NULL;
-    }
-    if (win->image_views) {
-        for (uint32_t i = 0; i < win->image_count; i++) {
-            if (win->image_views[i]) {
-                vkDestroyImageView(device, win->image_views[i], NULL);
-                win->image_views[i] = VK_NULL_HANDLE;
-            }
-        }
-        free(win->image_views);
-        win->image_views = NULL;
-    }
+    destroy_swapchain_bundle(device, VK_NULL_HANDLE, win->image_count,
+                             win->image_views, win->render_finished, win->present_fences);
+    win->present_fences = NULL;
+    win->render_finished = NULL;
+    win->image_views = NULL;
     free(win->images);
     win->images = NULL;
     win->image_count = 0;
@@ -734,7 +914,7 @@ static FlangeResult win_create_swapchain(FlangeVk *vk, FlangeVkWindow *win) {
     }
     free(fmts);
 
-    uint32_t img_count = caps.minImageCount + 1;
+    uint32_t img_count = (caps.minImageCount >= 3u) ? caps.minImageCount : (caps.minImageCount + 1u);
     if (caps.maxImageCount > 0 && img_count > caps.maxImageCount) {
         img_count = caps.maxImageCount;
     }
@@ -762,7 +942,7 @@ static FlangeResult win_create_swapchain(FlangeVk *vk, FlangeVkWindow *win) {
         .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE,
         .preTransform = caps.currentTransform,
         .compositeAlpha = pick_composite_alpha(caps.supportedCompositeAlpha, win->transparent),
-        .presentMode = VK_PRESENT_MODE_FIFO_KHR,
+        .presentMode = pick_present_mode(vk->physical_device, win->surface),
         .clipped = VK_TRUE,
         .oldSwapchain = old_sc,
     };
@@ -772,9 +952,20 @@ static FlangeResult win_create_swapchain(FlangeVk *vk, FlangeVkWindow *win) {
         return FLANGE_ERR_VULKAN_INIT;
     }
 
-    win_cleanup_views_and_sems(vk->device, win);
     if (old_sc != VK_NULL_HANDLE) {
-        vkDestroySwapchainKHR(vk->device, old_sc, NULL);
+        (void)retire_swapchain(vk->device, &win->retired, &win->retired_count, &win->retired_cap,
+                               old_sc, win->image_count, win->image_views,
+                               win->render_finished, win->present_fences,
+                               &win->presents_since_recreate);
+        win->image_views = NULL;
+        win->render_finished = NULL;
+        win->present_fences = NULL;
+        free(win->images);
+        win->images = NULL;
+        win->image_count = 0;
+    } else {
+        win_cleanup_views_and_sems(vk->device, win);
+        win->presents_since_recreate = 0;
     }
 
     win->swapchain = new_sc;
@@ -790,7 +981,11 @@ static FlangeResult win_create_swapchain(FlangeVk *vk, FlangeVkWindow *win) {
     win->images = calloc(win->image_count, sizeof(VkImage));
     win->image_views = calloc(win->image_count, sizeof(VkImageView));
     win->render_finished = calloc(win->image_count, sizeof(VkSemaphore));
-    if (!win->images || !win->image_views || !win->render_finished) {
+    if (vk->has_swapchain_maintenance1) {
+        win->present_fences = calloc(win->image_count, sizeof(VkFence));
+    }
+    if (!win->images || !win->image_views || !win->render_finished ||
+        (vk->has_swapchain_maintenance1 && !win->present_fences)) {
         win_cleanup_views_and_sems(vk->device, win);
         return FLANGE_ERR_OUT_OF_MEMORY;
     }
@@ -802,6 +997,10 @@ static FlangeResult win_create_swapchain(FlangeVk *vk, FlangeVkWindow *win) {
 
     VkSemaphoreCreateInfo sem_ci = {
         .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO,
+    };
+    VkFenceCreateInfo fence_ci = {
+        .sType = VK_STRUCTURE_TYPE_FENCE_CREATE_INFO,
+        .flags = VK_FENCE_CREATE_SIGNALED_BIT,
     };
     for (uint32_t i = 0; i < win->image_count; i++) {
         VkImageViewCreateInfo iv_ci = {
@@ -816,7 +1015,9 @@ static FlangeResult win_create_swapchain(FlangeVk *vk, FlangeVkWindow *win) {
             },
         };
         if (vkCreateImageView(vk->device, &iv_ci, NULL, &win->image_views[i]) != VK_SUCCESS ||
-            vkCreateSemaphore(vk->device, &sem_ci, NULL, &win->render_finished[i]) != VK_SUCCESS) {
+            vkCreateSemaphore(vk->device, &sem_ci, NULL, &win->render_finished[i]) != VK_SUCCESS ||
+            (win->present_fences &&
+             vkCreateFence(vk->device, &fence_ci, NULL, &win->present_fences[i]) != VK_SUCCESS)) {
             win_cleanup_views_and_sems(vk->device, win);
             return FLANGE_ERR_VULKAN_INIT;
         }
@@ -827,12 +1028,6 @@ static FlangeResult win_create_swapchain(FlangeVk *vk, FlangeVkWindow *win) {
 
 static FlangeResult win_recreate_swapchain(FlangeVk *vk, FlangeVkWindow *win) {
     if (vk->device_lost) {
-        return FLANGE_ERR_VULKAN_INIT;
-    }
-    VkResult idle = vkDeviceWaitIdle(vk->device);
-    if (idle == VK_ERROR_DEVICE_LOST) {
-        vk->device_lost = true;
-        fprintf(stderr, "flange: VK_ERROR_DEVICE_LOST em vkDeviceWaitIdle\n");
         return FLANGE_ERR_VULKAN_INIT;
     }
     return win_create_swapchain(vk, win);
@@ -874,10 +1069,23 @@ void flange_vk_window_destroy(FlangeVk *vk, FlangeVkWindow *win) {
     if (!vk || !win) {
         return;
     }
-    if (vk->device && !vk->device_lost) {
-        vkDeviceWaitIdle(vk->device);
-    }
     if (vk->device) {
+        if (!vk->device_lost && vk->has_swapchain_maintenance1 &&
+            win->present_fences && win->image_count > 0) {
+            (void)vkWaitForFences(vk->device, win->image_count, win->present_fences,
+                                  VK_TRUE, UINT64_MAX);
+        }
+        collect_retired_swapchains(vk->device, vk->device_lost, vk->has_swapchain_maintenance1,
+                                   win->retired, &win->retired_count,
+                                   win->presents_since_recreate, win->image_count, true);
+        free(win->retired);
+        win->retired = NULL;
+        win->retired_cap = 0;
+        win->retired_count = 0;
+
+        if (!vk->device_lost && !vk->has_swapchain_maintenance1) {
+            vkDeviceWaitIdle(vk->device);
+        }
         win_cleanup_views_and_sems(vk->device, win);
         if (win->swapchain) {
             vkDestroySwapchainKHR(vk->device, win->swapchain, NULL);
@@ -907,11 +1115,12 @@ FlangeResult flange_vk_window_draw_frame_ordered(FlangeVk *vk, FlangeVkWindow *w
         return FLANGE_ERR_VULKAN_INIT;
     }
 
-    if (!win->swapchain) {
+    if (!win->swapchain || win->swapchain_dirty) {
         FlangeResult res = win_recreate_swapchain(vk, win);
         if (res != FLANGE_OK || !win->swapchain) {
             return res;
         }
+        win->swapchain_dirty = false;
     } else {
         int pw = 0, ph = 0;
         SDL_GetWindowSizeInPixels(win->window, &pw, &ph);
@@ -922,6 +1131,7 @@ FlangeResult flange_vk_window_draw_frame_ordered(FlangeVk *vk, FlangeVkWindow *w
             if (res != FLANGE_OK || !win->swapchain) {
                 return res;
             }
+            win->swapchain_dirty = false;
         }
     }
 
@@ -935,6 +1145,9 @@ FlangeResult flange_vk_window_draw_frame_ordered(FlangeVk *vk, FlangeVkWindow *w
     }
 
     flange_vk_defer_flush_frame(&vk->defer, vk->device, f);
+    collect_retired_swapchains(vk->device, vk->device_lost, vk->has_swapchain_maintenance1,
+                               win->retired, &win->retired_count,
+                               win->presents_since_recreate, win->image_count, false);
 
     uint32_t img_idx = 0;
     VkResult acq = vkAcquireNextImageKHR(vk->device, win->swapchain, UINT64_MAX,
@@ -1055,15 +1268,37 @@ FlangeResult flange_vk_window_draw_frame_ordered(FlangeVk *vk, FlangeVkWindow *w
         .pSwapchains = &win->swapchain,
         .pImageIndices = &img_idx,
     };
+#ifdef VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME
+    VkSwapchainPresentFenceInfoEXT present_fence_info = {
+        .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_FENCE_INFO_EXT,
+        .swapchainCount = 1,
+    };
+    if (vk->has_swapchain_maintenance1 && win->present_fences && win->present_fences[img_idx]) {
+        VkResult pf_wait = vkWaitForFences(vk->device, 1, &win->present_fences[img_idx],
+                                           VK_TRUE, UINT64_MAX);
+        if (pf_wait == VK_ERROR_DEVICE_LOST) {
+            vk->device_lost = true;
+            fprintf(stderr, "flange: VK_ERROR_DEVICE_LOST em present_fence (secondary)\n");
+            return FLANGE_ERR_VULKAN_INIT;
+        }
+        vkResetFences(vk->device, 1, &win->present_fences[img_idx]);
+        present_fence_info.pFences = &win->present_fences[img_idx];
+        present.pNext = &present_fence_info;
+    }
+#endif
     VkResult pres = vkQueuePresentKHR(vk->graphics_queue, &present);
     if (pres == VK_ERROR_DEVICE_LOST) {
         vk->device_lost = true;
         fprintf(stderr, "flange: VK_ERROR_DEVICE_LOST em vkQueuePresentKHR\n");
         return FLANGE_ERR_VULKAN_INIT;
     }
+    if (pres == VK_SUCCESS || pres == VK_SUBOPTIMAL_KHR) {
+        win->presents_since_recreate++;
+    }
     if (pres == VK_ERROR_OUT_OF_DATE_KHR || pres == VK_SUBOPTIMAL_KHR || acq == VK_SUBOPTIMAL_KHR) {
         vk->current_frame = (f + 1) % FLANGE_MAX_FRAMES_IN_FLIGHT;
-        return win_recreate_swapchain(vk, win);
+        win->swapchain_dirty = true;
+        return FLANGE_OK;
     }
     if (pres != VK_SUCCESS) {
         return FLANGE_ERR_VULKAN_INIT;

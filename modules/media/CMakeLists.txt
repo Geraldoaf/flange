@@ -15,6 +15,7 @@ set_target_properties(flange_media PROPERTIES
 target_include_directories(flange_media
   PRIVATE
     ${CMAKE_SOURCE_DIR}/include
+    ${CMAKE_BINARY_DIR}/generated/include
 )
 
 target_link_libraries(flange_media PRIVATE SDL3::SDL3)
