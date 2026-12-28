@@ -1,7 +1,7 @@
 package flange
 
 /*
-#cgo CFLAGS: -I${SRCDIR}/../../include
+#cgo CFLAGS: -I${SRCDIR}/../../include -I${SRCDIR}/../../build/generated/include
 #cgo LDFLAGS: -L${SRCDIR}/../../build -lflange -Wl,-rpath,${SRCDIR}/../../build
 #include <stdlib.h>
 #include "flange.h"
@@ -864,6 +864,20 @@ func (c *Context) PostSetUniforms(u PostUniforms) error {
 
 func (c *Context) PostClearShader() {
 	C.flange_post_clear_shader(c.ptr)
+}
+
+func (c *Context) SetCSDHitTest(titlebarH, resizeBorder, excludeLeft, excludeRight int) bool {
+	return bool(C.flange_window_set_csd_hit_test(
+		c.ptr,
+		C.int32_t(titlebarH),
+		C.int32_t(resizeBorder),
+		C.int32_t(excludeLeft),
+		C.int32_t(excludeRight),
+	))
+}
+
+func (c *Context) ClearCSDHitTest() bool {
+	return bool(C.flange_window_set_csd_hit_test(c.ptr, 0, 0, 0, 0))
 }
 
 func (c *Context) ImageCreate(width, height uint32, rgba []byte) (Handle, error) {

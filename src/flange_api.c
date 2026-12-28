@@ -118,6 +118,19 @@ bool flange_set_window_hit_test(FlangeContext *ctx, FlangeHitTestFn fn, void *us
     return flange_platform_set_window_hit_test(ctx, fn, userdata);
 }
 
+bool flange_window_set_csd_hit_test(FlangeContext *ctx,
+                                    int32_t titlebar_h,
+                                    int32_t resize_border,
+                                    int32_t exclude_left,
+                                    int32_t exclude_right) {
+    if (!ctx) {
+        return false;
+    }
+
+    return flange_platform_set_csd_hit_test(ctx, titlebar_h, resize_border,
+                                            exclude_left, exclude_right);
+}
+
 void flange_window_set_title(FlangeContext *ctx, const char *title) {
     if (!ctx) {
         return;

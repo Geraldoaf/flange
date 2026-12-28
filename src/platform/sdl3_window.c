@@ -26,6 +26,10 @@ typedef struct {
     Uint64          last_redraw_ns;
     FlangeHitTestFn hit_test_fn;
     void           *hit_test_userdata;
+    int32_t         csd_titlebar_h;
+    int32_t         csd_resize_border;
+    int32_t         csd_exclude_left;
+    int32_t         csd_exclude_right;
 } FlangePlatformState;
 
 static FlangePlatformState g_platform = {0};
@@ -504,6 +508,49 @@ void flange_platform_request_redraw(FlangeContext *ctx) {
     }
 }
 
+static SDL_HitTestResult SDLCALL sdl_csd_hit_test_trampoline(SDL_Window *win,
+                                                             const SDL_Point *area,
+                                                             void *data) {
+    (void)data;
+    if (!win || !area) {
+        return SDL_HITTEST_NORMAL;
+    }
+    if (SDL_GetWindowFlags(win) & SDL_WINDOW_FULLSCREEN) {
+        return SDL_HITTEST_NORMAL;
+    }
+
+    int w = 0, h = 0;
+    SDL_GetWindowSize(win, &w, &h);
+    int x = area->x;
+    int y = area->y;
+    int b = g_platform.csd_resize_border;
+
+    if (b > 0) {
+        bool left   = (x >= 0 && x < b);
+        bool right  = (x >= w - b && x < w);
+        bool top    = (y >= 0 && y < b);
+        bool bottom = (y >= h - b && y < h);
+
+        if (top && left)     return SDL_HITTEST_RESIZE_TOPLEFT;
+        if (top && right)    return SDL_HITTEST_RESIZE_TOPRIGHT;
+        if (bottom && left)  return SDL_HITTEST_RESIZE_BOTTOMLEFT;
+        if (bottom && right) return SDL_HITTEST_RESIZE_BOTTOMRIGHT;
+        if (top)             return SDL_HITTEST_RESIZE_TOP;
+        if (bottom)          return SDL_HITTEST_RESIZE_BOTTOM;
+        if (left)            return SDL_HITTEST_RESIZE_LEFT;
+        if (right)           return SDL_HITTEST_RESIZE_RIGHT;
+    }
+
+    if (g_platform.csd_titlebar_h > 0 &&
+        y >= 0 && y < g_platform.csd_titlebar_h &&
+        x >= g_platform.csd_exclude_left &&
+        x < w - g_platform.csd_exclude_right) {
+        return SDL_HITTEST_DRAGGABLE;
+    }
+
+    return SDL_HITTEST_NORMAL;
+}
+
 bool flange_platform_set_window_hit_test(FlangeContext *ctx,
                                          FlangeHitTestFn fn,
                                          void *userdata) {
@@ -518,6 +565,28 @@ bool flange_platform_set_window_hit_test(FlangeContext *ctx,
     g_platform.hit_test_fn = fn;
     g_platform.hit_test_userdata = userdata;
     return SDL_SetWindowHitTest(ctx->window, sdl_hit_test_trampoline, NULL);
+}
+
+bool flange_platform_set_csd_hit_test(FlangeContext *ctx,
+                                      int32_t titlebar_h,
+                                      int32_t resize_border,
+                                      int32_t exclude_left,
+                                      int32_t exclude_right) {
+    if (!ctx || !ctx->window) {
+        return false;
+    }
+    if (titlebar_h <= 0 && resize_border <= 0) {
+        g_platform.csd_titlebar_h = 0;
+        g_platform.csd_resize_border = 0;
+        g_platform.csd_exclude_left = 0;
+        g_platform.csd_exclude_right = 0;
+        return SDL_SetWindowHitTest(ctx->window, NULL, NULL);
+    }
+    g_platform.csd_titlebar_h = titlebar_h;
+    g_platform.csd_resize_border = resize_border;
+    g_platform.csd_exclude_left = exclude_left > 0 ? exclude_left : 0;
+    g_platform.csd_exclude_right = exclude_right > 0 ? exclude_right : 0;
+    return SDL_SetWindowHitTest(ctx->window, sdl_csd_hit_test_trampoline, NULL);
 }
 
 static uint32_t get_monitor_refresh_hz(SDL_Window *window) {

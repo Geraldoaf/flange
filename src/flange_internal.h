@@ -33,6 +33,11 @@ bool         flange_platform_wait_events(FlangeContext *ctx);
 bool         flange_platform_set_window_hit_test(FlangeContext *ctx,
                                                  FlangeHitTestFn fn,
                                                  void *userdata);
+bool         flange_platform_set_csd_hit_test(FlangeContext *ctx,
+                                              int32_t titlebar_h,
+                                              int32_t resize_border,
+                                              int32_t exclude_left,
+                                              int32_t exclude_right);
 void         flange_platform_set_title(FlangeContext *ctx, const char *title);
 void         flange_platform_set_min_size(FlangeContext *ctx, uint32_t min_w, uint32_t min_h);
 void         flange_platform_minimize(FlangeContext *ctx);
