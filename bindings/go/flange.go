@@ -359,6 +359,13 @@ func (c *Context) Destroy() {
 	}
 }
 
+func (c *Context) SetBackdropBlur(enabled bool) bool {
+	if c.ptr == nil {
+		return false
+	}
+	return bool(C.flange_window_set_backdrop_blur(c.ptr, C.bool(enabled)))
+}
+
 func (c *Context) WaitEvents() bool { return bool(C.flange_wait_events(c.ptr)) }
 func (c *Context) Wake()            { C.flange_wake(c.ptr) }
 func (c *Context) RequestRedraw()   { C.flange_request_redraw(c.ptr) }

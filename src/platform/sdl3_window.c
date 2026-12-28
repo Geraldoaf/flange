@@ -3,6 +3,14 @@
 #include <stdio.h>
 #include <string.h>
 
+#ifdef FLANGE_HAS_WAYLAND
+#include <wayland-client.h>
+#endif
+#ifdef FLANGE_HAS_X11
+#include <X11/Xatom.h>
+#include <X11/Xlib.h>
+#endif
+
 #define FLANGE_EVENT_QUEUE_CAP 256u
 
 typedef struct {
@@ -459,6 +467,13 @@ void flange_platform_shutdown(FlangeContext *ctx) {
     queue_reset();
 
     if (ctx->window) {
+#ifdef FLANGE_HAS_WAYLAND
+        if (ctx->wl_bg_effect) {
+            wl_proxy_marshal_flags((struct wl_proxy *)ctx->wl_bg_effect,
+                                   0, NULL, 1, WL_MARSHAL_FLAG_DESTROY);
+            ctx->wl_bg_effect = NULL;
+        }
+#endif
         (void)SDL_StopTextInput(ctx->window);
         SDL_DestroyWindow(ctx->window);
         ctx->window = NULL;
@@ -714,6 +729,218 @@ void flange_platform_set_fullscreen(FlangeContext *ctx, bool fullscreen) {
         return;
     }
     (void)SDL_SetWindowFullscreen(ctx->window, fullscreen);
+}
+
+#ifdef FLANGE_HAS_WAYLAND
+typedef struct {
+    struct wl_compositor *compositor;
+    struct wl_proxy      *ext_blur_manager;
+    struct wl_proxy      *blur_manager;
+} FlangeWaylandBlurState;
+
+static const struct wl_interface *flange_wl_empty_types[] = { NULL };
+static const struct wl_interface *flange_wl_region_opt_types[] = {
+    &wl_region_interface,
+};
+
+/* ext-background-effect-v1 (Wayland staging standard, KDE Plasma 6.5+ / KWin) */
+static const struct wl_message flange_ext_bg_surface_requests[] = {
+    { "destroy", "", flange_wl_empty_types },
+    { "set_blur_region", "?o", flange_wl_region_opt_types },
+};
+static const struct wl_interface flange_ext_bg_surface_interface = {
+    "ext_background_effect_surface_v1", 1,
+    2, flange_ext_bg_surface_requests,
+    0, NULL,
+};
+
+static const struct wl_interface *flange_ext_bg_mgr_get_types[] = {
+    &flange_ext_bg_surface_interface,
+    &wl_surface_interface,
+};
+static const struct wl_message flange_ext_bg_manager_requests[] = {
+    { "destroy", "", flange_wl_empty_types },
+    { "get_background_effect", "no", flange_ext_bg_mgr_get_types },
+};
+static const struct wl_message flange_ext_bg_manager_events[] = {
+    { "capabilities", "u", flange_wl_empty_types },
+};
+static const struct wl_interface flange_ext_bg_manager_interface = {
+    "ext_background_effect_manager_v1", 1,
+    2, flange_ext_bg_manager_requests,
+    1, flange_ext_bg_manager_events,
+};
+
+/* Legacy org_kde_kwin_blur_manager fallback (older Plasma / KWin) */
+static const struct wl_message flange_kde_blur_requests[] = {
+    { "commit", "", flange_wl_empty_types },
+    { "set_region", "?o", flange_wl_region_opt_types },
+    { "release", "", flange_wl_empty_types },
+};
+static const struct wl_interface flange_kde_blur_interface = {
+    "org_kde_kwin_blur", 1,
+    3, flange_kde_blur_requests,
+    0, NULL,
+};
+
+static const struct wl_interface *flange_kde_blur_mgr_create_types[] = {
+    &flange_kde_blur_interface,
+    &wl_surface_interface,
+};
+static const struct wl_interface *flange_kde_blur_mgr_unset_types[] = {
+    &wl_surface_interface,
+};
+static const struct wl_message flange_kde_blur_manager_requests[] = {
+    { "create", "no", flange_kde_blur_mgr_create_types },
+    { "unset", "o", flange_kde_blur_mgr_unset_types },
+};
+static const struct wl_interface flange_kde_blur_manager_interface = {
+    "org_kde_kwin_blur_manager", 1,
+    2, flange_kde_blur_manager_requests,
+    0, NULL,
+};
+
+static void blur_registry_global(void *data, struct wl_registry *registry,
+                                 uint32_t name, const char *interface,
+                                 uint32_t version) {
+    FlangeWaylandBlurState *state = (FlangeWaylandBlurState *)data;
+    if (strcmp(interface, "wl_compositor") == 0 && !state->compositor) {
+        uint32_t bind_ver = (version >= 1u) ? 1u : version;
+        state->compositor = (struct wl_compositor *)wl_registry_bind(
+            registry, name, &wl_compositor_interface, bind_ver);
+    } else if (strcmp(interface, "ext_background_effect_manager_v1") == 0 && !state->ext_blur_manager) {
+        uint32_t bind_ver = (version >= 1u) ? 1u : version;
+        state->ext_blur_manager = (struct wl_proxy *)wl_registry_bind(
+            registry, name, &flange_ext_bg_manager_interface, bind_ver);
+    } else if (strcmp(interface, "org_kde_kwin_blur_manager") == 0 && !state->blur_manager) {
+        uint32_t bind_ver = (version >= 1u) ? 1u : version;
+        state->blur_manager = (struct wl_proxy *)wl_registry_bind(
+            registry, name, &flange_kde_blur_manager_interface, bind_ver);
+    }
+}
+
+static void blur_registry_global_remove(void *data, struct wl_registry *registry,
+                                        uint32_t name) {
+    (void)data;
+    (void)registry;
+    (void)name;
+}
+
+static const struct wl_registry_listener flange_blur_registry_listener = {
+    .global = blur_registry_global,
+    .global_remove = blur_registry_global_remove,
+};
+#endif
+
+bool flange_platform_set_backdrop_blur(FlangeContext *ctx, bool enabled) {
+    if (!ctx || !ctx->window) {
+        return false;
+    }
+
+    SDL_PropertiesID props = SDL_GetWindowProperties(ctx->window);
+
+#ifdef FLANGE_HAS_WAYLAND
+    struct wl_display *wl_dpy = (struct wl_display *)SDL_GetPointerProperty(
+        props, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, NULL);
+    struct wl_surface *wl_surf = (struct wl_surface *)SDL_GetPointerProperty(
+        props, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, NULL);
+    if (wl_dpy && wl_surf) {
+        struct wl_registry *reg = wl_display_get_registry(wl_dpy);
+        if (!reg) {
+            return false;
+        }
+        FlangeWaylandBlurState state = {
+            .compositor = NULL,
+            .ext_blur_manager = NULL,
+            .blur_manager = NULL,
+        };
+        wl_registry_add_listener(reg, &flange_blur_registry_listener, &state);
+        wl_display_roundtrip(wl_dpy);
+
+        bool ok = false;
+        if (state.ext_blur_manager || ctx->wl_bg_effect) {
+            if (!ctx->wl_bg_effect && state.ext_blur_manager) {
+                ctx->wl_bg_effect = wl_proxy_marshal_flags(
+                    state.ext_blur_manager, 1, &flange_ext_bg_surface_interface,
+                    1, 0, NULL, wl_surf);
+            }
+            struct wl_proxy *bg_surf = (struct wl_proxy *)ctx->wl_bg_effect;
+            if (bg_surf) {
+                if (enabled) {
+                    if (state.compositor) {
+                        struct wl_region *blur_reg = wl_compositor_create_region(state.compositor);
+                        if (blur_reg) {
+                            wl_region_add(blur_reg, 0, 0, 0x3fffffff, 0x3fffffff);
+                            wl_proxy_marshal_flags(bg_surf, 1, NULL, 1, 0, blur_reg);
+                            wl_region_destroy(blur_reg);
+                            wl_surface_commit(wl_surf);
+                            ok = true;
+                        }
+                    }
+                } else {
+                    wl_proxy_marshal_flags(bg_surf, 1, NULL, 1, 0, NULL);
+                    wl_surface_commit(wl_surf);
+                    ok = true;
+                }
+            }
+        } else if (state.blur_manager) {
+            if (enabled) {
+                struct wl_proxy *blur = wl_proxy_marshal_flags(
+                    state.blur_manager, 0, &flange_kde_blur_interface,
+                    1, 0, NULL, wl_surf);
+                if (blur) {
+                    /* set_region(NULL) = blur entire window surface */
+                    wl_proxy_marshal_flags(blur, 1, NULL, 1, 0, NULL);
+                    /* commit */
+                    wl_proxy_marshal_flags(blur, 0, NULL, 1, 0);
+                    /* release */
+                    wl_proxy_marshal_flags(blur, 2, NULL, 1, WL_MARSHAL_FLAG_DESTROY);
+                    ok = true;
+                }
+            } else {
+                /* unset(surface) */
+                wl_proxy_marshal_flags(state.blur_manager, 1, NULL, 1, 0, wl_surf);
+                ok = true;
+            }
+        }
+
+        if (state.ext_blur_manager) {
+            wl_proxy_marshal_flags(state.ext_blur_manager, 0, NULL, 1, WL_MARSHAL_FLAG_DESTROY);
+        }
+        if (state.blur_manager) {
+            wl_proxy_destroy(state.blur_manager);
+        }
+        if (state.compositor) {
+            wl_compositor_destroy(state.compositor);
+        }
+        wl_registry_destroy(reg);
+        if (ok) {
+            wl_display_flush(wl_dpy);
+        }
+        return ok;
+    }
+#endif
+
+#ifdef FLANGE_HAS_X11
+    Display *x_dpy = (Display *)SDL_GetPointerProperty(
+        props, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, NULL);
+    Window x_win = (Window)SDL_GetNumberProperty(
+        props, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
+    if (x_dpy && x_win != 0) {
+        Atom atom = XInternAtom(x_dpy, "_KDE_NET_WM_BLUR_BEHIND_REGION", False);
+        if (enabled) {
+            XChangeProperty(x_dpy, x_win, atom, XA_CARDINAL, 32, PropModeReplace, NULL, 0);
+        } else {
+            XDeleteProperty(x_dpy, x_win, atom);
+        }
+        XFlush(x_dpy);
+        return true;
+    }
+#endif
+
+    (void)props;
+    (void)enabled;
+    return false;
 }
 
 FlangeResult flange_platform_set_icon(FlangeContext *ctx,

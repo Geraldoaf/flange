@@ -158,6 +158,7 @@ void flange_window_set_min_size(FlangeContext *ctx, uint32_t min_w, uint32_t min
 void flange_window_minimize(FlangeContext *ctx);
 void flange_window_toggle_maximize(FlangeContext *ctx);
 void flange_window_set_fullscreen(FlangeContext *ctx, bool fullscreen);
+bool flange_window_set_backdrop_blur(FlangeContext *ctx, bool enabled);
 
 /* Multi-window sharing one FlangeContext / VkDevice / Glyph Atlas */
 FlangeResult flange_window_create(FlangeContext *ctx, const FlangeConfig *cfg,

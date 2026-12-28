@@ -55,6 +55,7 @@ static void test_abi_sizes(void) {
     FlangePostUniforms u = { .opacity = 1.0f };
     CHECK(flange_post_set_uniforms(NULL, &u) == FLANGE_ERR_INVALID_ARG);
     CHECK(flange_window_set_icon(NULL, 16, 16, &u) == FLANGE_ERR_INVALID_ARG);
+    CHECK(!flange_window_set_backdrop_blur(NULL, true));
     FlangeHandle fh = {0, 0};
     CHECK(flange_font_load_family_ex(NULL, "sans-serif", 16, 1.0f, &fs_400, &fh) == FLANGE_ERR_INVALID_ARG);
     CHECK(flange_font_load_file(NULL, "/nonexistent.ttf", 16, 1.0f, &fh) == FLANGE_ERR_INVALID_ARG);

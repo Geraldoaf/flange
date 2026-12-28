@@ -14,6 +14,7 @@ struct FlangeContext {
     FlangeFontMgr font;
     uint64_t      frame_counter;
     uint32_t      wake_event_type;
+    void         *wl_bg_effect;
 };
 
 struct FlangeWindow {
@@ -37,6 +38,7 @@ void         flange_platform_set_min_size(FlangeContext *ctx, uint32_t min_w, ui
 void         flange_platform_minimize(FlangeContext *ctx);
 void         flange_platform_toggle_maximize(FlangeContext *ctx);
 void         flange_platform_set_fullscreen(FlangeContext *ctx, bool fullscreen);
+bool         flange_platform_set_backdrop_blur(FlangeContext *ctx, bool enabled);
 FlangeResult flange_platform_set_icon(FlangeContext *ctx,
                                       uint32_t width, uint32_t height,
                                       const void *rgba8_pixels);

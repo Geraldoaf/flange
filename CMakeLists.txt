@@ -33,6 +33,11 @@ if(FLANGE_ENABLE_SVG)
   pkg_check_modules(FLANGE_SVG IMPORTED_TARGET librsvg-2.0 cairo)
 endif()
 
+if(UNIX AND NOT APPLE)
+  pkg_check_modules(FLANGE_WAYLAND IMPORTED_TARGET wayland-client)
+  pkg_check_modules(FLANGE_X11 IMPORTED_TARGET x11)
+endif()
+
 set(FLANGE_SOURCES
   src/flange_api.c
   src/module_loader.c
@@ -81,6 +86,17 @@ target_link_libraries(flange
 if(FLANGE_ENABLE_SVG AND FLANGE_SVG_FOUND)
   target_link_libraries(flange PRIVATE PkgConfig::FLANGE_SVG)
   target_compile_definitions(flange PRIVATE FLANGE_HAS_SVG=1)
+endif()
+
+if(UNIX AND NOT APPLE)
+  if(FLANGE_WAYLAND_FOUND)
+    target_link_libraries(flange PRIVATE PkgConfig::FLANGE_WAYLAND)
+    target_compile_definitions(flange PRIVATE FLANGE_HAS_WAYLAND=1)
+  endif()
+  if(FLANGE_X11_FOUND)
+    target_link_libraries(flange PRIVATE PkgConfig::FLANGE_X11)
+    target_compile_definitions(flange PRIVATE FLANGE_HAS_X11=1)
+  endif()
 endif()
 
 if(UNIX AND NOT APPLE)
@@ -151,7 +167,7 @@ if(FLANGE_BUILD_MEDIA)
 endif()
 
 if(FLANGE_BUILD_EXAMPLES)
-  foreach(ex IN ITEMS 01_window 02_quads 03_text 04_input 04_images 05_shaders 07_showcase 08_v2_features 09_borderless_csd 10_multi_window)
+  foreach(ex IN ITEMS 01_window 02_quads 03_text 04_input 04_images 05_shaders 07_showcase 08_v2_features 09_borderless_csd 10_multi_window 11_backdrop_blur)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/${ex}.c")
       add_executable(${ex} "examples/${ex}.c")
       target_link_libraries(${ex} PRIVATE flange::flange)

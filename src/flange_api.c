@@ -143,6 +143,13 @@ void flange_window_set_fullscreen(FlangeContext *ctx, bool fullscreen) {
     flange_platform_set_fullscreen(ctx, fullscreen);
 }
 
+bool flange_window_set_backdrop_blur(FlangeContext *ctx, bool enabled) {
+    if (!ctx) {
+        return false;
+    }
+    return flange_platform_set_backdrop_blur(ctx, enabled);
+}
+
 FlangeResult flange_window_create(FlangeContext *ctx, const FlangeConfig *cfg,
                                   FlangeWindow **out_win) {
     if (!ctx || !cfg || !out_win) {
