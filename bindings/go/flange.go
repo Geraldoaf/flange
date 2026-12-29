@@ -248,10 +248,40 @@ type Glyph struct {
 type DrawCmdKind int32
 
 const (
-	DrawCmdQuads  DrawCmdKind = C.FLANGE_DRAW_CMD_QUADS
-	DrawCmdGlyphs DrawCmdKind = C.FLANGE_DRAW_CMD_GLYPHS
-	DrawCmdImages DrawCmdKind = C.FLANGE_DRAW_CMD_IMAGES
+	DrawCmdQuads           DrawCmdKind = C.FLANGE_DRAW_CMD_QUADS
+	DrawCmdGlyphs          DrawCmdKind = C.FLANGE_DRAW_CMD_GLYPHS
+	DrawCmdImages          DrawCmdKind = C.FLANGE_DRAW_CMD_IMAGES
+	DrawCmdPostRegionBegin DrawCmdKind = C.FLANGE_DRAW_CMD_POST_REGION_BEGIN
+	DrawCmdPostRegionEnd   DrawCmdKind = C.FLANGE_DRAW_CMD_POST_REGION_END
 )
+
+// BeginPostRegionCmd creates a command that redirects subsequent draw commands
+// into an offscreen target of size (w, h), runs active post shaders on it, and
+// composites the result back onto the swapchain at (x, y, w, h).
+func BeginPostRegionCmd(x, y, w, h float32) DrawCmd {
+	return DrawCmd{
+		Kind:   DrawCmdPostRegionBegin,
+		Bounds: Rect{X: x, Y: y, W: w, H: h},
+	}
+}
+
+// BeginPostRegionWithEffectCmd redirects subsequent draw commands into an
+// offscreen target of size (w, h), runs the specified post effect on it, and
+// composites the result back onto the swapchain at (x, y, w, h).
+func BeginPostRegionWithEffectCmd(x, y, w, h float32, effect Handle) DrawCmd {
+	return DrawCmd{
+		Kind:        DrawCmdPostRegionBegin,
+		ImageHandle: effect,
+		Bounds:      Rect{X: x, Y: y, W: w, H: h},
+	}
+}
+
+// EndPostRegionCmd closes a regional post-processing block started by BeginPostRegionCmd.
+func EndPostRegionCmd() DrawCmd {
+	return DrawCmd{
+		Kind: DrawCmdPostRegionEnd,
+	}
+}
 
 type DrawCmd struct {
 	Kind        DrawCmdKind
@@ -871,6 +901,46 @@ func (c *Context) PostSetUniforms(u PostUniforms) error {
 
 func (c *Context) PostClearShader() {
 	C.flange_post_clear_shader(c.ptr)
+}
+
+func (c *Context) CreatePostEffectSPV(spv []byte) (Handle, error) {
+	if len(spv) == 0 || len(spv)%4 != 0 {
+		return Handle{}, fmt.Errorf("flange: SPIR-V invalido (%d bytes)", len(spv))
+	}
+	var ch C.FlangeHandle
+	res := C.flange_post_effect_create_spv(c.ptr, (*C.uint32_t)(unsafe.Pointer(&spv[0])), C.size_t(len(spv)), &ch)
+	if res != C.FLANGE_OK {
+		return Handle{}, fmt.Errorf("flange_post_effect_create_spv falhou: %d", int(res))
+	}
+	return Handle{Index: uint32(ch.index), Generation: uint32(ch.generation)}, nil
+}
+
+func (c *Context) AddPostEffectPassSPV(effect Handle, spv []byte) error {
+	if len(spv) == 0 || len(spv)%4 != 0 {
+		return fmt.Errorf("flange: SPIR-V invalido (%d bytes)", len(spv))
+	}
+	ch := C.FlangeHandle{index: C.uint32_t(effect.Index), generation: C.uint32_t(effect.Generation)}
+	res := C.flange_post_effect_add_pass_spv(c.ptr, ch, (*C.uint32_t)(unsafe.Pointer(&spv[0])), C.size_t(len(spv)))
+	if res != C.FLANGE_OK {
+		return fmt.Errorf("flange_post_effect_add_pass_spv falhou: %d", int(res))
+	}
+	return nil
+}
+
+func (c *Context) CreatePostEffectFile(path string) (Handle, error) {
+	cp := C.CString(path)
+	defer C.free(unsafe.Pointer(cp))
+	var ch C.FlangeHandle
+	res := C.flange_post_effect_create_file(c.ptr, cp, &ch)
+	if res != C.FLANGE_OK {
+		return Handle{}, fmt.Errorf("flange_post_effect_create_file falhou: %d", int(res))
+	}
+	return Handle{Index: uint32(ch.index), Generation: uint32(ch.generation)}, nil
+}
+
+func (c *Context) DestroyPostEffect(effect Handle) {
+	ch := C.FlangeHandle{index: C.uint32_t(effect.Index), generation: C.uint32_t(effect.Generation)}
+	C.flange_post_effect_destroy(c.ptr, ch)
 }
 
 func (c *Context) SetCSDHitTest(titlebarH, resizeBorder, excludeLeft, excludeRight int) bool {

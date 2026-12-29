@@ -485,7 +485,12 @@ static bool pick_physical_device(FlangeVk *vk, bool prefer_discrete) {
     vk->physical_device = best_dev;
     vk->graphics_family = best_family;
     vk->ts_period_ns = best_props.limits.timestampPeriod;
-    printf("flange: GPU selecionada: %s\n", best_props.deviceName);
+    {
+        extern void flange_log_emit(FlangeLogLevel level, const char *msg);
+        char msg[VK_MAX_PHYSICAL_DEVICE_NAME_SIZE + 64];
+        snprintf(msg, sizeof(msg), "flange: GPU selecionada: %s", best_props.deviceName);
+        flange_log_emit(FLANGE_LOG_LEVEL_INFO, msg);
+    }
     return true;
 }
 

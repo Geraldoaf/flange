@@ -501,6 +501,9 @@ static void draw_scene_commands(FlangeVk *vk, VkCommandBuffer cmd, uint32_t f,
                     flange_vk_image_draw(vk, cmd, f, dc->image_handle, dc->bounds,
                                          dc->uv, dc->corner_radii, dc->tint, dc->clip_id);
                     break;
+                case FLANGE_VK_CMD_POST_REGION_BEGIN:
+                case FLANGE_VK_CMD_POST_REGION_END:
+                    break;
             }
         }
     } else {
@@ -603,109 +606,21 @@ FlangeResult flange_vk_draw_frame_ordered(FlangeVk *vk, const FlangeFrameDesc *f
 
     bool use_post = flange_vk_post_is_active(vk);
     bool use_blur = flange_vk_post_blur_is_active(vk);
-    bool use_offscreen = (use_post || use_blur) &&
-                         flange_vk_post_ensure_target(vk) == FLANGE_OK &&
-                         vk->post.target_img[f] != VK_NULL_HANDLE;
 
-    if (use_offscreen) {
-        transition_image(cmd, vk->post.target_img[f],
-                         VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                         VK_PIPELINE_STAGE_2_NONE, 0,
-                         VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                         VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
-
-        VkRenderingAttachmentInfo off_att = {
-            .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
-            .imageView = vk->post.target_view[f],
-            .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-            .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
-            .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
-            .clearValue = { .color = { .float32 = {
-                vk->transparent ? 0.0f : 0.08f,
-                vk->transparent ? 0.0f : 0.12f,
-                vk->transparent ? 0.0f : 0.18f,
-                vk->transparent ? 0.0f : 1.0f
-            } } },
-        };
-        VkRenderingInfo off_info = {
-            .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
-            .renderArea = { .extent = vk->swapchain_extent },
-            .layerCount = 1,
-            .colorAttachmentCount = 1,
-            .pColorAttachments = &off_att,
-        };
-        vkCmdBeginRendering(cmd, &off_info);
-        draw_scene_commands(vk, cmd, f, frame, cmds, cmd_count);
-        vkCmdEndRendering(cmd);
-
-        transition_image(cmd, vk->post.target_img[f],
-                         VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
-                         VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
-                         VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
-                         VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
-                         VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                         VK_ACCESS_2_SHADER_READ_BIT);
+    bool has_post_region = false;
+    if (cmds && cmd_count > 0) {
+        for (uint32_t i = 0; i < cmd_count; i++) {
+            if (cmds[i].kind == FLANGE_VK_CMD_POST_REGION_BEGIN) {
+                has_post_region = true;
+                break;
+            }
+        }
     }
 
-    if (use_offscreen && use_blur) {
-        record_ts(vk, cmd, f, 6, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT);
-        flange_vk_post_record_blur(vk, cmd, f,
-                                   vk->post.target_img[f],
-                                   vk->post.target_view[f],
-                                   vk->swapchain_extent);
-
-        if (vk->post.blur.imgs[0] != VK_NULL_HANDLE) {
-            transition_image(cmd, vk->post.blur.imgs[0],
-                             VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
-                             VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                             VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
-                             VK_ACCESS_2_SHADER_READ_BIT,
-                             VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-                             VK_ACCESS_2_TRANSFER_READ_BIT);
-            transition_image(cmd, vk->images[img_idx],
-                             VK_IMAGE_LAYOUT_UNDEFINED,
-                             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                             VK_PIPELINE_STAGE_2_NONE, 0,
-                             VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-                             VK_ACCESS_2_TRANSFER_WRITE_BIT);
-
-            VkImageBlit blit = {
-                .srcSubresource = {
-                    .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                    .layerCount = 1,
-                },
-                .srcOffsets = {
-                    { 0, 0, 0 },
-                    { (int32_t)vk->post.blur.extents[0].width,
-                      (int32_t)vk->post.blur.extents[0].height, 1 },
-                },
-                .dstSubresource = {
-                    .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                    .layerCount = 1,
-                },
-                .dstOffsets = {
-                    { 0, 0, 0 },
-                    { (int32_t)vk->swapchain_extent.width,
-                      (int32_t)vk->swapchain_extent.height, 1 },
-                },
-            };
-            vkCmdBlitImage(cmd,
-                           vk->post.blur.imgs[0], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                           vk->images[img_idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                           1, &blit, VK_FILTER_LINEAR);
-
-            transition_image(cmd, vk->images[img_idx],
-                             VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                             VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
-                             VK_PIPELINE_STAGE_2_TRANSFER_BIT,
-                             VK_ACCESS_2_TRANSFER_WRITE_BIT,
-                             VK_PIPELINE_STAGE_2_NONE, 0);
-        }
-        record_ts(vk, cmd, f, 7, VK_PIPELINE_STAGE_2_TRANSFER_BIT);
-    } else {
-        if (use_offscreen && use_post && flange_vk_post_pass_count(vk) > 1) {
-            flange_vk_post_record_intermediate_passes(vk, cmd, f, time_sec);
-        }
+    if (has_post_region) {
+        (void)flange_vk_upload_clips(vk, f, frame);
+        (void)flange_vk_quad_upload(vk, f, frame);
+        (void)flange_vk_text_upload(vk, f, frame);
 
         transition_image(cmd, vk->images[img_idx],
                          VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
@@ -734,13 +649,195 @@ FlangeResult flange_vk_draw_frame_ordered(FlangeVk *vk, const FlangeFrameDesc *f
             .pColorAttachments = &color_att,
         };
         vkCmdBeginRendering(cmd, &render_info);
-        if (use_offscreen && use_post) {
-            record_ts(vk, cmd, f, 6, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT);
-            flange_vk_post_draw(vk, cmd, f, time_sec);
-            record_ts(vk, cmd, f, 7, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
-        } else {
-            draw_scene_commands(vk, cmd, f, frame, cmds, cmd_count);
+
+        float logical_w = 0.0f, logical_h = 0.0f;
+        flange_vk_logical_viewport(vk, &logical_w, &logical_h);
+        float scale_x = (logical_w > 0.0f) ? ((float)vk->swapchain_extent.width / logical_w) : 1.0f;
+        float scale_y = (logical_h > 0.0f) ? ((float)vk->swapchain_extent.height / logical_h) : 1.0f;
+        uint32_t region_idx = 0;
+
+        for (uint32_t i = 0; i < cmd_count; i++) {
+            const FlangeVkDrawCmd *dc = &cmds[i];
+            if (dc->kind == FLANGE_VK_CMD_QUADS) {
+                flange_vk_quad_draw_range(vk, cmd, f, dc->first, dc->count);
+            } else if (dc->kind == FLANGE_VK_CMD_GLYPHS) {
+                flange_vk_text_draw_range(vk, cmd, f, dc->first, dc->count, dc->clip_id);
+            } else if (dc->kind == FLANGE_VK_CMD_IMAGES) {
+                flange_vk_image_draw(vk, cmd, f, dc->image_handle, dc->bounds,
+                                     dc->uv, dc->corner_radii, dc->tint, dc->clip_id);
+            } else if (dc->kind == FLANGE_VK_CMD_POST_REGION_BEGIN) {
+                uint32_t end_i = cmd_count;
+                for (uint32_t j = i + 1; j < cmd_count; j++) {
+                    if (cmds[j].kind == FLANGE_VK_CMD_POST_REGION_END) {
+                        end_i = j;
+                        break;
+                    }
+                }
+
+                const VkPipeline *eff_pipes = NULL;
+                const VkPipeline *eff_blend_pipes = NULL;
+                uint32_t eff_passes = 0;
+                bool has_eff = flange_vk_post_region_resolve_effect(
+                    vk, dc->image_handle, &eff_pipes, &eff_blend_pipes, &eff_passes);
+
+                if (!has_eff || region_idx >= FLANGE_VK_MAX_POST_REGIONS) {
+                    for (uint32_t j = i + 1; j < end_i; j++) {
+                        const FlangeVkDrawCmd *ic = &cmds[j];
+                        if (ic->kind == FLANGE_VK_CMD_QUADS) {
+                            flange_vk_quad_draw_range(vk, cmd, f, ic->first, ic->count);
+                        } else if (ic->kind == FLANGE_VK_CMD_GLYPHS) {
+                            flange_vk_text_draw_range(vk, cmd, f, ic->first, ic->count, ic->clip_id);
+                        } else if (ic->kind == FLANGE_VK_CMD_IMAGES) {
+                            flange_vk_image_draw(vk, cmd, f, ic->image_handle, ic->bounds,
+                                                 ic->uv, ic->corner_radii, ic->tint, ic->clip_id);
+                        }
+                    }
+                    i = end_i;
+                    continue;
+                }
+
+                float rx = dc->bounds.x;
+                float ry = dc->bounds.y;
+                float rw = dc->bounds.w;
+                float rh = dc->bounds.h;
+                int32_t px0 = (int32_t)(rx * scale_x);
+                int32_t py0 = (int32_t)(ry * scale_y);
+                int32_t px1 = (int32_t)((rx + rw) * scale_x + 0.5f);
+                int32_t py1 = (int32_t)((ry + rh) * scale_y + 0.5f);
+                if (px0 < 0) px0 = 0;
+                if (py0 < 0) py0 = 0;
+                if (px1 > (int32_t)vk->swapchain_extent.width) px1 = (int32_t)vk->swapchain_extent.width;
+                if (py1 > (int32_t)vk->swapchain_extent.height) py1 = (int32_t)vk->swapchain_extent.height;
+                if (px1 <= px0 || py1 <= py0) {
+                    i = end_i;
+                    continue;
+                }
+                VkExtent2D reg_ext = { (uint32_t)(px1 - px0), (uint32_t)(py1 - py0) };
+                uint32_t cur_region = region_idx++;
+
+                if (flange_vk_post_region_ensure_target(vk, cur_region, reg_ext, eff_passes > 1) != FLANGE_OK ||
+                    vk->post.regions[cur_region].target_img[f] == VK_NULL_HANDLE) {
+                    i = end_i;
+                    continue;
+                }
+                FlangeVkPostRegionTarget *rt = &vk->post.regions[cur_region];
+
+                /* Encerra pass principal antes de renderizar a regiao offscreen */
+                vkCmdEndRendering(cmd);
+
+                transition_image(cmd, rt->target_img[f],
+                                 VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                 VK_PIPELINE_STAGE_2_NONE, 0,
+                                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+
+                VkRenderingAttachmentInfo off_att = {
+                    .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+                    .imageView = rt->target_view[f],
+                    .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                    .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+                    .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+                    .clearValue = { .color = { .float32 = { 0.0f, 0.0f, 0.0f, 0.0f } } },
+                };
+                VkRenderingInfo off_info = {
+                    .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+                    .renderArea = { .offset = { 0, 0 }, .extent = reg_ext },
+                    .layerCount = 1,
+                    .colorAttachmentCount = 1,
+                    .pColorAttachments = &off_att,
+                };
+                vkCmdBeginRendering(cmd, &off_info);
+
+                vk->use_viewport_override = true;
+                vk->override_viewport = (VkViewport){
+                    .x = -(float)px0,
+                    .y = -(float)py0,
+                    .width = (float)vk->swapchain_extent.width,
+                    .height = (float)vk->swapchain_extent.height,
+                    .minDepth = 0.0f,
+                    .maxDepth = 1.0f,
+                };
+                vk->override_scissor = (VkRect2D){
+                    .offset = { 0, 0 },
+                    .extent = reg_ext,
+                };
+
+                for (uint32_t j = i + 1; j < end_i; j++) {
+                    const FlangeVkDrawCmd *ic = &cmds[j];
+                    if (ic->kind == FLANGE_VK_CMD_QUADS) {
+                        flange_vk_quad_draw_range(vk, cmd, f, ic->first, ic->count);
+                    } else if (ic->kind == FLANGE_VK_CMD_GLYPHS) {
+                        flange_vk_text_draw_range(vk, cmd, f, ic->first, ic->count, ic->clip_id);
+                    } else if (ic->kind == FLANGE_VK_CMD_IMAGES) {
+                        flange_vk_image_draw(vk, cmd, f, ic->image_handle, ic->bounds,
+                                             ic->uv, ic->corner_radii, ic->tint, ic->clip_id);
+                    }
+                }
+
+                vk->use_viewport_override = false;
+                vkCmdEndRendering(cmd);
+
+                transition_image(cmd, rt->target_img[f],
+                                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                 VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
+                                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                                 VK_ACCESS_2_SHADER_READ_BIT);
+
+                if (eff_passes > 1) {
+                    flange_vk_post_region_record_intermediate(vk, cmd, f, cur_region,
+                                                              eff_pipes, eff_passes,
+                                                              time_sec, reg_ext);
+                }
+
+                /* Barreira explicita entre dois dynamic render passes na swapchain */
+                transition_image(cmd, vk->images[img_idx],
+                                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                 VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                                 VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                 VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT |
+                                 VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+
+                VkRenderingAttachmentInfo resume_att = {
+                    .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+                    .imageView = vk->image_views[img_idx],
+                    .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                    .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
+                    .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+                };
+                VkRenderingInfo resume_info = {
+                    .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+                    .renderArea = { .extent = vk->swapchain_extent },
+                    .layerCount = 1,
+                    .colorAttachmentCount = 1,
+                    .pColorAttachments = &resume_att,
+                };
+                vkCmdBeginRendering(cmd, &resume_info);
+
+                VkViewport dst_vp = {
+                    .x = (float)px0,
+                    .y = (float)py0,
+                    .width = (float)reg_ext.width,
+                    .height = (float)reg_ext.height,
+                    .minDepth = 0.0f,
+                    .maxDepth = 1.0f,
+                };
+                VkRect2D dst_scissor = {
+                    .offset = { px0, py0 },
+                    .extent = reg_ext,
+                };
+                record_ts(vk, cmd, f, 6, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT);
+                flange_vk_post_region_draw(vk, cmd, f, cur_region, eff_blend_pipes, eff_passes,
+                                           time_sec, dst_vp, dst_scissor, reg_ext);
+                record_ts(vk, cmd, f, 7, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
+
+                i = end_i;
+            }
         }
+
         vkCmdEndRendering(cmd);
 
         transition_image(cmd, vk->images[img_idx],
@@ -748,6 +845,153 @@ FlangeResult flange_vk_draw_frame_ordered(FlangeVk *vk, const FlangeFrameDesc *f
                          VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
                          VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
                          VK_PIPELINE_STAGE_2_NONE, 0);
+    } else {
+        bool use_offscreen = (use_post || use_blur) &&
+                             flange_vk_post_ensure_target(vk) == FLANGE_OK &&
+                             vk->post.target_img[f] != VK_NULL_HANDLE;
+
+        if (use_offscreen) {
+            transition_image(cmd, vk->post.target_img[f],
+                             VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                             VK_PIPELINE_STAGE_2_NONE, 0,
+                             VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                             VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+
+            VkRenderingAttachmentInfo off_att = {
+                .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+                .imageView = vk->post.target_view[f],
+                .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+                .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+                .clearValue = { .color = { .float32 = {
+                    vk->transparent ? 0.0f : 0.08f,
+                    vk->transparent ? 0.0f : 0.12f,
+                    vk->transparent ? 0.0f : 0.18f,
+                    vk->transparent ? 0.0f : 1.0f
+                } } },
+            };
+            VkRenderingInfo off_info = {
+                .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+                .renderArea = { .extent = vk->swapchain_extent },
+                .layerCount = 1,
+                .colorAttachmentCount = 1,
+                .pColorAttachments = &off_att,
+            };
+            vkCmdBeginRendering(cmd, &off_info);
+            draw_scene_commands(vk, cmd, f, frame, cmds, cmd_count);
+            vkCmdEndRendering(cmd);
+
+            transition_image(cmd, vk->post.target_img[f],
+                             VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                             VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
+                             VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                             VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                             VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                             VK_ACCESS_2_SHADER_READ_BIT);
+        }
+
+        if (use_offscreen && use_blur) {
+            record_ts(vk, cmd, f, 6, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT);
+            flange_vk_post_record_blur(vk, cmd, f,
+                                       vk->post.target_img[f],
+                                       vk->post.target_view[f],
+                                       vk->swapchain_extent);
+
+            if (vk->post.blur.imgs[0] != VK_NULL_HANDLE) {
+                transition_image(cmd, vk->post.blur.imgs[0],
+                                 VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
+                                 VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                 VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                                 VK_ACCESS_2_SHADER_READ_BIT,
+                                 VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                                 VK_ACCESS_2_TRANSFER_READ_BIT);
+                transition_image(cmd, vk->images[img_idx],
+                                 VK_IMAGE_LAYOUT_UNDEFINED,
+                                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                 VK_PIPELINE_STAGE_2_NONE, 0,
+                                 VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                                 VK_ACCESS_2_TRANSFER_WRITE_BIT);
+
+                VkImageBlit blit = {
+                    .srcSubresource = {
+                        .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                        .layerCount = 1,
+                    },
+                    .srcOffsets = {
+                        { 0, 0, 0 },
+                        { (int32_t)vk->post.blur.extents[0].width,
+                          (int32_t)vk->post.blur.extents[0].height, 1 },
+                    },
+                    .dstSubresource = {
+                        .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                        .layerCount = 1,
+                    },
+                    .dstOffsets = {
+                        { 0, 0, 0 },
+                        { (int32_t)vk->swapchain_extent.width,
+                          (int32_t)vk->swapchain_extent.height, 1 },
+                    },
+                };
+                vkCmdBlitImage(cmd,
+                               vk->post.blur.imgs[0], VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                               vk->images[img_idx], VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                               1, &blit, VK_FILTER_LINEAR);
+
+                transition_image(cmd, vk->images[img_idx],
+                                 VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                                 VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                                 VK_PIPELINE_STAGE_2_TRANSFER_BIT,
+                                 VK_ACCESS_2_TRANSFER_WRITE_BIT,
+                                 VK_PIPELINE_STAGE_2_NONE, 0);
+            }
+            record_ts(vk, cmd, f, 7, VK_PIPELINE_STAGE_2_TRANSFER_BIT);
+        } else {
+            if (use_offscreen && use_post && flange_vk_post_pass_count(vk) > 1) {
+                flange_vk_post_record_intermediate_passes(vk, cmd, f, time_sec);
+            }
+
+            transition_image(cmd, vk->images[img_idx],
+                             VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                             VK_PIPELINE_STAGE_2_NONE, 0,
+                             VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                             VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+
+            VkRenderingAttachmentInfo color_att = {
+                .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+                .imageView = vk->image_views[img_idx],
+                .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+                .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+                .clearValue = { .color = { .float32 = {
+                    vk->transparent ? 0.0f : 0.08f,
+                    vk->transparent ? 0.0f : 0.12f,
+                    vk->transparent ? 0.0f : 0.18f,
+                    vk->transparent ? 0.0f : 1.0f
+                } } },
+            };
+            VkRenderingInfo render_info = {
+                .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+                .renderArea = { .extent = vk->swapchain_extent },
+                .layerCount = 1,
+                .colorAttachmentCount = 1,
+                .pColorAttachments = &color_att,
+            };
+            vkCmdBeginRendering(cmd, &render_info);
+            if (use_offscreen && use_post) {
+                record_ts(vk, cmd, f, 6, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT);
+                flange_vk_post_draw(vk, cmd, f, time_sec);
+                record_ts(vk, cmd, f, 7, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
+            } else {
+                draw_scene_commands(vk, cmd, f, frame, cmds, cmd_count);
+            }
+            vkCmdEndRendering(cmd);
+
+            transition_image(cmd, vk->images[img_idx],
+                             VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
+                             VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                             VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                             VK_PIPELINE_STAGE_2_NONE, 0);
+        }
     }
 
     record_ts(vk, cmd, f, 1, VK_PIPELINE_STAGE_2_BOTTOM_OF_PIPE_BIT);

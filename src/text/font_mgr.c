@@ -323,7 +323,12 @@ FlangeResult flange_font_init(FlangeFontMgr *mgr, const char *family, uint32_t p
         flange_font_destroy(mgr);
         return FLANGE_ERR_PLATFORM_INIT;
     }
-    printf("flange: Fonte carregada: %s (%upx)\n", path, px_size);
+    {
+        extern void flange_log_emit(FlangeLogLevel level, const char *msg);
+        char msg[576];
+        snprintf(msg, sizeof(msg), "flange: Fonte carregada: %s (%upx)", path, px_size);
+        flange_log_emit(FLANGE_LOG_LEVEL_INFO, msg);
+    }
 
     if (FT_Init_FreeType(&mgr->ft_lib) != 0) {
         flange_font_destroy(mgr);

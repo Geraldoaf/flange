@@ -540,6 +540,42 @@ FlangeResult flange_post_set_blur(FlangeContext *ctx, bool enabled, float offset
     return flange_vk_post_set_blur(&ctx->vk, enabled, offset);
 }
 
+FlangeResult flange_post_effect_create_spv(FlangeContext *ctx,
+                                           const uint32_t *spv_code,
+                                           size_t spv_bytes,
+                                           FlangeHandle *out_handle) {
+    if (!ctx) {
+        return FLANGE_ERR_INVALID_ARG;
+    }
+    return flange_vk_post_effect_create_spv(&ctx->vk, spv_code, spv_bytes, out_handle);
+}
+
+FlangeResult flange_post_effect_add_pass_spv(FlangeContext *ctx,
+                                             FlangeHandle handle,
+                                             const uint32_t *spv_code,
+                                             size_t spv_bytes) {
+    if (!ctx) {
+        return FLANGE_ERR_INVALID_ARG;
+    }
+    return flange_vk_post_effect_add_pass_spv(&ctx->vk, handle, spv_code, spv_bytes);
+}
+
+FlangeResult flange_post_effect_create_file(FlangeContext *ctx,
+                                            const char *spv_path,
+                                            FlangeHandle *out_handle) {
+    if (!ctx) {
+        return FLANGE_ERR_INVALID_ARG;
+    }
+    return flange_vk_post_effect_create_file(&ctx->vk, spv_path, out_handle);
+}
+
+void flange_post_effect_destroy(FlangeContext *ctx, FlangeHandle handle) {
+    if (!ctx) {
+        return;
+    }
+    flange_vk_post_effect_destroy(&ctx->vk, handle);
+}
+
 FlangeResult flange_post_set_uniforms(FlangeContext *ctx,
                                       const FlangePostUniforms *uniforms) {
     if (!ctx || !uniforms) {

@@ -204,7 +204,7 @@ if(FLANGE_BUILD_MEDIA)
 endif()
 
 if(FLANGE_BUILD_EXAMPLES)
-  foreach(ex IN ITEMS 01_window 02_quads 03_text 04_input 04_images 05_shaders 07_showcase 08_v2_features 09_borderless_csd 10_multi_window 11_backdrop_blur 12_smooth_resize)
+  foreach(ex IN ITEMS 01_window 02_quads 03_text 04_input 04_images 05_shaders 07_showcase 08_v2_features 09_borderless_csd 10_multi_window 11_backdrop_blur 12_smooth_resize 13_post_region)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/examples/${ex}.c")
       add_executable(${ex} "examples/${ex}.c")
       target_link_libraries(${ex} PRIVATE flange::flange)

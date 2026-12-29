@@ -5,6 +5,19 @@ All notable changes to `libflange` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.4] - 2026-12-28
+
+### Added
+- Regional post-processing draw commands `FLANGE_DRAW_CMD_POST_REGION_BEGIN` and `FLANGE_DRAW_CMD_POST_REGION_END` in `include/flange.h` to apply shaders only inside specific logical regions `{x, y, w, h}` while keeping surrounding UI and overlays crisp.
+- Multi-shader handle-based post effect API (`flange_post_effect_create_spv`, `flange_post_effect_add_pass_spv`, `flange_post_effect_create_file`, `flange_post_effect_destroy`) allowing up to 16 independent shader chains and 8 offscreen regions per frame.
+- Per-region Vulkan 1.3 offscreen target pool (`target_img` + `ping_img` per frame-in-flight with deferred image retirement) and premultiplied `SRC_OVER` blend pipelines (`blend_pipelines[]`) for transparent swapchain compositing.
+- Viewport/scissor override helper (`flange_vk_get_draw_viewport_scissor`) across quad, text, and image pipelines so regional offscreen rendering requires zero shader edits.
+- Go CGO bindings: `DrawCmdPostRegionBegin`, `DrawCmdPostRegionEnd`, `BeginPostRegionCmd`, `BeginPostRegionWithEffectCmd`, `EndPostRegionCmd`, `CreatePostEffectSPV`, `AddPostEffectPassSPV`, `CreatePostEffectFile`, and `DestroyPostEffect`.
+- Example `13_post_region` and demo fragment shaders (`shaders/post_crt_demo.frag`, `shaders/post_wave_demo.frag`) showing two independent shader regions side-by-side in the same frame.
+
+### Changed
+- Routed GPU selection and primary font loading info messages through `flange_log_emit` (`FLANGE_LOG_LEVEL_INFO`) instead of direct `printf`.
+
 ## [0.1.3] - 2026-12-28
 
 ### Added

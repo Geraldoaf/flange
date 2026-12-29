@@ -125,13 +125,14 @@ static bool post_ensure_descriptors(FlangeVk *vk) {
         }
     }
     if (!p->desc_pool) {
+        uint32_t total_sets = FLANGE_MAX_FRAMES_IN_FLIGHT * 2u * (1u + FLANGE_VK_MAX_POST_REGIONS);
         VkDescriptorPoolSize pool_size = {
             .type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-            .descriptorCount = FLANGE_MAX_FRAMES_IN_FLIGHT * 2u,
+            .descriptorCount = total_sets,
         };
         VkDescriptorPoolCreateInfo dp_ci = {
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
-            .maxSets = FLANGE_MAX_FRAMES_IN_FLIGHT * 2u,
+            .maxSets = total_sets,
             .poolSizeCount = 1,
             .pPoolSizes = &pool_size,
         };
@@ -156,6 +157,14 @@ static bool post_ensure_descriptors(FlangeVk *vk) {
         if (vkAllocateDescriptorSets(vk->device, &ds_ai, p->ping_desc_set) != VK_SUCCESS) {
             return false;
         }
+        for (uint32_t r = 0; r < FLANGE_VK_MAX_POST_REGIONS; r++) {
+            if (vkAllocateDescriptorSets(vk->device, &ds_ai, p->regions[r].desc_set) != VK_SUCCESS) {
+                return false;
+            }
+            if (vkAllocateDescriptorSets(vk->device, &ds_ai, p->regions[r].ping_desc_set) != VK_SUCCESS) {
+                return false;
+            }
+        }
     }
     if (!p->pipeline_layout) {
         VkPushConstantRange push = {
@@ -177,15 +186,15 @@ static bool post_ensure_descriptors(FlangeVk *vk) {
     return true;
 }
 
-FlangeResult flange_vk_post_ensure_target(FlangeVk *vk) {
+FlangeResult flange_vk_post_ensure_target_extent(FlangeVk *vk, VkExtent2D extent) {
     FlangeVkPost *p = &vk->post;
     if ((!p->active && !p->blur.active) ||
-        vk->swapchain_extent.width == 0 || vk->swapchain_extent.height == 0) {
+        extent.width == 0 || extent.height == 0) {
         return FLANGE_OK;
     }
     if (p->target_img[0] &&
-        p->target_extent.width == vk->swapchain_extent.width &&
-        p->target_extent.height == vk->swapchain_extent.height) {
+        p->target_extent.width == extent.width &&
+        p->target_extent.height == extent.height) {
         goto ensure_ping;
     }
 
@@ -199,7 +208,7 @@ FlangeResult flange_vk_post_ensure_target(FlangeVk *vk) {
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .imageType = VK_IMAGE_TYPE_2D,
         .format = vk->swapchain_format,
-        .extent = { vk->swapchain_extent.width, vk->swapchain_extent.height, 1 },
+        .extent = { extent.width, extent.height, 1 },
         .mipLevels = 1,
         .arrayLayers = 1,
         .samples = VK_SAMPLE_COUNT_1_BIT,
@@ -266,15 +275,15 @@ FlangeResult flange_vk_post_ensure_target(FlangeVk *vk) {
         vkUpdateDescriptorSets(vk->device, 1, &write, 0, NULL);
     }
 
-    p->target_extent = vk->swapchain_extent;
+    p->target_extent = extent;
 
 ensure_ping:
     if (p->pass_count <= 1) {
         return FLANGE_OK;
     }
     if (p->ping_img[0] &&
-        p->ping_extent.width == vk->swapchain_extent.width &&
-        p->ping_extent.height == vk->swapchain_extent.height) {
+        p->ping_extent.width == extent.width &&
+        p->ping_extent.height == extent.height) {
         return FLANGE_OK;
     }
     if (!post_ensure_descriptors(vk)) {
@@ -286,7 +295,7 @@ ensure_ping:
         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
         .imageType = VK_IMAGE_TYPE_2D,
         .format = vk->swapchain_format,
-        .extent = { vk->swapchain_extent.width, vk->swapchain_extent.height, 1 },
+        .extent = { extent.width, extent.height, 1 },
         .mipLevels = 1,
         .arrayLayers = 1,
         .samples = VK_SAMPLE_COUNT_1_BIT,
@@ -350,12 +359,17 @@ ensure_ping:
         vkUpdateDescriptorSets(vk->device, 1, &write, 0, NULL);
     }
 
-    p->ping_extent = vk->swapchain_extent;
+    p->ping_extent = extent;
     return FLANGE_OK;
 }
 
+FlangeResult flange_vk_post_ensure_target(FlangeVk *vk) {
+    return flange_vk_post_ensure_target_extent(vk, vk->swapchain_extent);
+}
+
 static FlangeResult post_build_pipeline(FlangeVk *vk, const uint32_t *spv_code,
-                                        size_t spv_bytes, VkPipeline *out_pipe) {
+                                        size_t spv_bytes, bool enable_blend,
+                                        VkPipeline *out_pipe) {
     if (!vk || !vk->device || !spv_code || spv_bytes == 0 || (spv_bytes % 4u) != 0) {
         return FLANGE_ERR_INVALID_ARG;
     }
@@ -417,7 +431,13 @@ static FlangeResult post_build_pipeline(FlangeVk *vk, const uint32_t *spv_code,
         .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT,
     };
     VkPipelineColorBlendAttachmentState blend_att = {
-        .blendEnable = VK_FALSE,
+        .blendEnable = enable_blend ? VK_TRUE : VK_FALSE,
+        .srcColorBlendFactor = VK_BLEND_FACTOR_ONE,
+        .dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+        .colorBlendOp = VK_BLEND_OP_ADD,
+        .srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
+        .dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+        .alphaBlendOp = VK_BLEND_OP_ADD,
         .colorWriteMask = VK_COLOR_COMPONENT_R_BIT
                         | VK_COLOR_COMPONENT_G_BIT
                         | VK_COLOR_COMPONENT_B_BIT
@@ -466,8 +486,14 @@ static FlangeResult post_build_pipeline(FlangeVk *vk, const uint32_t *spv_code,
 FlangeResult flange_vk_post_set_shader_spv(FlangeVk *vk, const uint32_t *spv_code,
                                            size_t spv_bytes) {
     VkPipeline new_pipe = VK_NULL_HANDLE;
-    FlangeResult res = post_build_pipeline(vk, spv_code, spv_bytes, &new_pipe);
+    FlangeResult res = post_build_pipeline(vk, spv_code, spv_bytes, false, &new_pipe);
     if (res != FLANGE_OK) {
+        return res;
+    }
+    VkPipeline new_blend_pipe = VK_NULL_HANDLE;
+    res = post_build_pipeline(vk, spv_code, spv_bytes, true, &new_blend_pipe);
+    if (res != FLANGE_OK) {
+        vkDestroyPipeline(vk->device, new_pipe, NULL);
         return res;
     }
 
@@ -477,8 +503,14 @@ FlangeResult flange_vk_post_set_shader_spv(FlangeVk *vk, const uint32_t *spv_cod
                                           vk->post.pipelines[i]);
             vk->post.pipelines[i] = VK_NULL_HANDLE;
         }
+        if (vk->post.blend_pipelines[i]) {
+            flange_vk_defer_push_pipeline(&vk->defer, flange_vk_defer_retire_frame(vk),
+                                          vk->post.blend_pipelines[i]);
+            vk->post.blend_pipelines[i] = VK_NULL_HANDLE;
+        }
     }
     vk->post.pipelines[0] = new_pipe;
+    vk->post.blend_pipelines[0] = new_blend_pipe;
     vk->post.pass_count = 1;
     vk->post.active = true;
 
@@ -494,11 +526,19 @@ FlangeResult flange_vk_post_add_shader_spv(FlangeVk *vk, const uint32_t *spv_cod
         return FLANGE_ERR_OUT_OF_MEMORY;
     }
     VkPipeline new_pipe = VK_NULL_HANDLE;
-    FlangeResult res = post_build_pipeline(vk, spv_code, spv_bytes, &new_pipe);
+    FlangeResult res = post_build_pipeline(vk, spv_code, spv_bytes, false, &new_pipe);
     if (res != FLANGE_OK) {
         return res;
     }
-    vk->post.pipelines[vk->post.pass_count++] = new_pipe;
+    VkPipeline new_blend_pipe = VK_NULL_HANDLE;
+    res = post_build_pipeline(vk, spv_code, spv_bytes, true, &new_blend_pipe);
+    if (res != FLANGE_OK) {
+        vkDestroyPipeline(vk->device, new_pipe, NULL);
+        return res;
+    }
+    uint32_t idx = vk->post.pass_count++;
+    vk->post.pipelines[idx] = new_pipe;
+    vk->post.blend_pipelines[idx] = new_blend_pipe;
     vk->post.active = true;
     return flange_vk_post_ensure_target(vk);
 }
@@ -555,26 +595,30 @@ static void post_transition(VkCommandBuffer cmd, VkImage img,
     vkCmdPipelineBarrier2(cmd, &dep);
 }
 
-void flange_vk_post_record_intermediate_passes(FlangeVk *vk, VkCommandBuffer cmd,
-                                               uint32_t frame_idx, float time_sec) {
+void flange_vk_post_record_intermediate_passes_extent(FlangeVk *vk, VkCommandBuffer cmd,
+                                                      uint32_t frame_idx, float time_sec,
+                                                      VkExtent2D extent) {
     FlangeVkPost *p = &vk->post;
-    if (!p->active || p->pass_count <= 1 || !p->ping_img[frame_idx]) {
+    if (!p->active || p->pass_count <= 1 || !p->ping_img[frame_idx] ||
+        extent.width == 0 || extent.height == 0) {
         return;
     }
 
     VkViewport vp = {
         .x = 0.0f,
         .y = 0.0f,
-        .width = (float)vk->swapchain_extent.width,
-        .height = (float)vk->swapchain_extent.height,
+        .width = (float)extent.width,
+        .height = (float)extent.height,
         .minDepth = 0.0f,
         .maxDepth = 1.0f,
     };
     VkRect2D scissor = {
         .offset = { 0, 0 },
-        .extent = vk->swapchain_extent,
+        .extent = extent,
     };
     PostPushConstants pc = post_build_push_constants(vk, time_sec);
+    pc.viewport_w = (float)extent.width;
+    pc.viewport_h = (float)extent.height;
 
     for (uint32_t i = 0; i + 1 < p->pass_count; i++) {
         VkDescriptorSet src_set = (i % 2u == 0u) ? p->desc_set[frame_idx] : p->ping_desc_set[frame_idx];
@@ -596,7 +640,7 @@ void flange_vk_post_record_intermediate_passes(FlangeVk *vk, VkCommandBuffer cmd
         };
         VkRenderingInfo ri = {
             .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
-            .renderArea = { .extent = vk->swapchain_extent },
+            .renderArea = { .extent = extent },
             .layerCount = 1,
             .colorAttachmentCount = 1,
             .pColorAttachments = &att,
@@ -621,6 +665,12 @@ void flange_vk_post_record_intermediate_passes(FlangeVk *vk, VkCommandBuffer cmd
                         VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
                         VK_ACCESS_2_SHADER_READ_BIT);
     }
+}
+
+void flange_vk_post_record_intermediate_passes(FlangeVk *vk, VkCommandBuffer cmd,
+                                               uint32_t frame_idx, float time_sec) {
+    flange_vk_post_record_intermediate_passes_extent(vk, cmd, frame_idx, time_sec,
+                                                     vk->swapchain_extent);
 }
 
 FlangeResult flange_vk_post_set_shader_file(FlangeVk *vk, const char *spv_path) {
@@ -672,26 +722,55 @@ void flange_vk_post_clear_shader(FlangeVk *vk) {
                                           p->pipelines[i]);
             p->pipelines[i] = VK_NULL_HANDLE;
         }
+        if (p->blend_pipelines[i]) {
+            flange_vk_defer_push_pipeline(&vk->defer, flange_vk_defer_retire_frame(vk),
+                                          p->blend_pipelines[i]);
+            p->blend_pipelines[i] = VK_NULL_HANDLE;
+        }
     }
     p->pass_count = 0;
+    if (!vk->device_lost) {
+        vkDeviceWaitIdle(vk->device);
+    }
     post_destroy_ping(vk, true);
+    if (!vk->device_lost) {
+        vkDeviceWaitIdle(vk->device);
+    }
     post_destroy_target(vk, true);
 }
 
-void flange_vk_post_draw(FlangeVk *vk, VkCommandBuffer cmd, uint32_t frame_idx,
-                         float time_sec) {
+void flange_vk_post_draw_rect(FlangeVk *vk, VkCommandBuffer cmd, uint32_t frame_idx,
+                              float time_sec, VkViewport vp, VkRect2D scissor,
+                              VkExtent2D region_extent, bool use_blend) {
     FlangeVkPost *p = &vk->post;
     if (!p->active || p->pass_count == 0) {
         return;
     }
     uint32_t last_idx = p->pass_count - 1u;
-    VkPipeline last_pipe = p->pipelines[last_idx];
+    VkPipeline last_pipe = use_blend ? p->blend_pipelines[last_idx] : p->pipelines[last_idx];
     VkDescriptorSet src_set = (last_idx % 2u == 0u) ? p->desc_set[frame_idx]
                                                     : p->ping_desc_set[frame_idx];
     if (!last_pipe || !src_set) {
         return;
     }
 
+    PostPushConstants pc = post_build_push_constants(vk, time_sec);
+    pc.viewport_w = (float)region_extent.width;
+    pc.viewport_h = (float)region_extent.height;
+
+    vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, last_pipe);
+    vkCmdSetViewport(cmd, 0, 1, &vp);
+    vkCmdSetScissor(cmd, 0, 1, &scissor);
+    vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                            p->pipeline_layout, 0, 1, &src_set, 0, NULL);
+    vkCmdPushConstants(cmd, p->pipeline_layout,
+                       VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                       0, sizeof(pc), &pc);
+    vkCmdDraw(cmd, 3, 1, 0, 0);
+}
+
+void flange_vk_post_draw(FlangeVk *vk, VkCommandBuffer cmd, uint32_t frame_idx,
+                         float time_sec) {
     VkViewport vp = {
         .x = 0.0f,
         .y = 0.0f,
@@ -704,7 +783,414 @@ void flange_vk_post_draw(FlangeVk *vk, VkCommandBuffer cmd, uint32_t frame_idx,
         .offset = { 0, 0 },
         .extent = vk->swapchain_extent,
     };
+    flange_vk_post_draw_rect(vk, cmd, frame_idx, time_sec, vp, scissor,
+                             vk->swapchain_extent, false);
+}
+
+static void post_region_destroy_imgs(FlangeVk *vk, FlangeVkPostRegionTarget *rt,
+                                     bool is_ping, bool defer) {
+    uint32_t retire_frame = flange_vk_defer_retire_frame(vk);
+    VkImage *imgs = is_ping ? rt->ping_img : rt->target_img;
+    VkImageView *views = is_ping ? rt->ping_view : rt->target_view;
+    VkDeviceMemory *mems = is_ping ? rt->ping_mem : rt->target_mem;
+    for (uint32_t i = 0; i < FLANGE_MAX_FRAMES_IN_FLIGHT; i++) {
+        if (!imgs[i] && !views[i] && !mems[i]) {
+            continue;
+        }
+        if (defer) {
+            flange_vk_defer_push_image(&vk->defer, retire_frame, imgs[i], views[i], mems[i]);
+        } else {
+            if (views[i]) vkDestroyImageView(vk->device, views[i], NULL);
+            if (imgs[i]) vkDestroyImage(vk->device, imgs[i], NULL);
+            if (mems[i]) vkFreeMemory(vk->device, mems[i], NULL);
+        }
+        views[i] = VK_NULL_HANDLE;
+        imgs[i] = VK_NULL_HANDLE;
+        mems[i] = VK_NULL_HANDLE;
+    }
+    if (is_ping) {
+        rt->ping_extent = (VkExtent2D){ 0, 0 };
+    } else {
+        rt->target_extent = (VkExtent2D){ 0, 0 };
+    }
+}
+
+static bool post_region_alloc_imgs(FlangeVk *vk, FlangeVkPostRegionTarget *rt,
+                                   VkExtent2D extent, bool is_ping) {
+    VkImage *imgs = is_ping ? rt->ping_img : rt->target_img;
+    VkImageView *views = is_ping ? rt->ping_view : rt->target_view;
+    VkDeviceMemory *mems = is_ping ? rt->ping_mem : rt->target_mem;
+    VkDescriptorSet *sets = is_ping ? rt->ping_desc_set : rt->desc_set;
+
+    VkImageCreateInfo ici = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+        .imageType = VK_IMAGE_TYPE_2D,
+        .format = vk->swapchain_format,
+        .extent = { extent.width, extent.height, 1 },
+        .mipLevels = 1,
+        .arrayLayers = 1,
+        .samples = VK_SAMPLE_COUNT_1_BIT,
+        .tiling = VK_IMAGE_TILING_OPTIMAL,
+        .usage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+        .sharingMode = VK_SHARING_MODE_EXCLUSIVE,
+        .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
+    };
+
+    for (uint32_t i = 0; i < FLANGE_MAX_FRAMES_IN_FLIGHT; i++) {
+        if (vkCreateImage(vk->device, &ici, NULL, &imgs[i]) != VK_SUCCESS) {
+            post_region_destroy_imgs(vk, rt, is_ping, false);
+            return false;
+        }
+        VkMemoryRequirements req;
+        vkGetImageMemoryRequirements(vk->device, imgs[i], &req);
+        uint32_t mem_idx = 0;
+        if (!flange_vk_find_memory_type(vk->physical_device, req.memoryTypeBits,
+                                        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &mem_idx)) {
+            post_region_destroy_imgs(vk, rt, is_ping, false);
+            return false;
+        }
+        VkMemoryAllocateInfo mai = {
+            .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+            .allocationSize = req.size,
+            .memoryTypeIndex = mem_idx,
+        };
+        if (vkAllocateMemory(vk->device, &mai, NULL, &mems[i]) != VK_SUCCESS ||
+            vkBindImageMemory(vk->device, imgs[i], mems[i], 0) != VK_SUCCESS) {
+            post_region_destroy_imgs(vk, rt, is_ping, false);
+            return false;
+        }
+        VkImageViewCreateInfo ivci = {
+            .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+            .image = imgs[i],
+            .viewType = VK_IMAGE_VIEW_TYPE_2D,
+            .format = vk->swapchain_format,
+            .subresourceRange = {
+                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                .levelCount = 1,
+                .layerCount = 1,
+            },
+        };
+        if (vkCreateImageView(vk->device, &ivci, NULL, &views[i]) != VK_SUCCESS) {
+            post_region_destroy_imgs(vk, rt, is_ping, false);
+            return false;
+        }
+        VkDescriptorImageInfo dii = {
+            .sampler = vk->post.sampler,
+            .imageView = views[i],
+            .imageLayout = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
+        };
+        VkWriteDescriptorSet write = {
+            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+            .dstSet = sets[i],
+            .dstBinding = 0,
+            .descriptorCount = 1,
+            .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+            .pImageInfo = &dii,
+        };
+        vkUpdateDescriptorSets(vk->device, 1, &write, 0, NULL);
+    }
+    if (is_ping) {
+        rt->ping_extent = extent;
+    } else {
+        rt->target_extent = extent;
+    }
+    return true;
+}
+
+FlangeResult flange_vk_post_region_ensure_target(FlangeVk *vk, uint32_t region_idx,
+                                                 VkExtent2D extent, bool need_ping) {
+    if (!vk || region_idx >= FLANGE_VK_MAX_POST_REGIONS ||
+        extent.width == 0 || extent.height == 0) {
+        return FLANGE_ERR_INVALID_ARG;
+    }
+    if (!post_ensure_descriptors(vk)) {
+        return FLANGE_ERR_VULKAN_INIT;
+    }
+    FlangeVkPostRegionTarget *rt = &vk->post.regions[region_idx];
+    if (!rt->target_img[0] ||
+        rt->target_extent.width != extent.width ||
+        rt->target_extent.height != extent.height) {
+        post_region_destroy_imgs(vk, rt, false, true);
+        if (!post_region_alloc_imgs(vk, rt, extent, false)) {
+            return FLANGE_ERR_VULKAN_INIT;
+        }
+    }
+    if (need_ping && (!rt->ping_img[0] ||
+                      rt->ping_extent.width != extent.width ||
+                      rt->ping_extent.height != extent.height)) {
+        post_region_destroy_imgs(vk, rt, true, true);
+        if (!post_region_alloc_imgs(vk, rt, extent, true)) {
+            return FLANGE_ERR_VULKAN_INIT;
+        }
+    }
+    return FLANGE_OK;
+}
+
+FlangeResult flange_vk_post_effect_create_spv(FlangeVk *vk, const uint32_t *spv_code,
+                                              size_t spv_bytes, FlangeHandle *out_handle) {
+    if (!vk || !vk->device || !out_handle || !spv_code || spv_bytes == 0) {
+        return FLANGE_ERR_INVALID_ARG;
+    }
+    *out_handle = (FlangeHandle){ 0, 0 };
+
+    uint32_t slot = UINT32_MAX;
+    for (uint32_t i = 0; i < FLANGE_VK_MAX_POST_EFFECTS; i++) {
+        if (!vk->post.effects[i].alive) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot == UINT32_MAX) {
+        return FLANGE_ERR_OUT_OF_MEMORY;
+    }
+
+    VkPipeline pipe = VK_NULL_HANDLE;
+    FlangeResult res = post_build_pipeline(vk, spv_code, spv_bytes, false, &pipe);
+    if (res != FLANGE_OK) {
+        return res;
+    }
+    VkPipeline blend_pipe = VK_NULL_HANDLE;
+    res = post_build_pipeline(vk, spv_code, spv_bytes, true, &blend_pipe);
+    if (res != FLANGE_OK) {
+        vkDestroyPipeline(vk->device, pipe, NULL);
+        return res;
+    }
+
+    FlangeVkPostEffect *eff = &vk->post.effects[slot];
+    uint32_t next_gen = eff->generation + 1u;
+    if (next_gen == 0u) next_gen = 1u;
+    memset(eff, 0, sizeof(*eff));
+    eff->pipelines[0] = pipe;
+    eff->blend_pipelines[0] = blend_pipe;
+    eff->pass_count = 1;
+    eff->generation = next_gen;
+    eff->alive = true;
+
+    *out_handle = (FlangeHandle){ .index = slot, .generation = next_gen };
+    return FLANGE_OK;
+}
+
+FlangeResult flange_vk_post_effect_add_pass_spv(FlangeVk *vk, FlangeHandle handle,
+                                                const uint32_t *spv_code, size_t spv_bytes) {
+    if (!vk || !vk->device || handle.index >= FLANGE_VK_MAX_POST_EFFECTS || handle.generation == 0u) {
+        return FLANGE_ERR_INVALID_ARG;
+    }
+    FlangeVkPostEffect *eff = &vk->post.effects[handle.index];
+    if (!eff->alive || eff->generation != handle.generation) {
+        return FLANGE_ERR_INVALID_ARG;
+    }
+    if (eff->pass_count >= FLANGE_VK_MAX_POST_PASSES) {
+        return FLANGE_ERR_OUT_OF_MEMORY;
+    }
+    VkPipeline pipe = VK_NULL_HANDLE;
+    FlangeResult res = post_build_pipeline(vk, spv_code, spv_bytes, false, &pipe);
+    if (res != FLANGE_OK) {
+        return res;
+    }
+    VkPipeline blend_pipe = VK_NULL_HANDLE;
+    res = post_build_pipeline(vk, spv_code, spv_bytes, true, &blend_pipe);
+    if (res != FLANGE_OK) {
+        vkDestroyPipeline(vk->device, pipe, NULL);
+        return res;
+    }
+    uint32_t idx = eff->pass_count++;
+    eff->pipelines[idx] = pipe;
+    eff->blend_pipelines[idx] = blend_pipe;
+    return FLANGE_OK;
+}
+
+FlangeResult flange_vk_post_effect_create_file(FlangeVk *vk, const char *spv_path,
+                                               FlangeHandle *out_handle) {
+    if (!vk || !spv_path || !out_handle) {
+        return FLANGE_ERR_INVALID_ARG;
+    }
+    FILE *f = fopen(spv_path, "rb");
+    if (!f) {
+        fprintf(stderr, "flange: nao foi possivel abrir post shader: %s\n", spv_path);
+        return FLANGE_ERR_INVALID_ARG;
+    }
+    if (fseek(f, 0, SEEK_END) != 0) {
+        fclose(f);
+        return FLANGE_ERR_INVALID_ARG;
+    }
+    long sz = ftell(f);
+    if (sz <= 0 || (sz % 4) != 0) {
+        fclose(f);
+        return FLANGE_ERR_INVALID_ARG;
+    }
+    rewind(f);
+
+    uint32_t *code = malloc((size_t)sz);
+    if (!code) {
+        fclose(f);
+        return FLANGE_ERR_OUT_OF_MEMORY;
+    }
+    bool ok = (fread(code, 1, (size_t)sz, f) == (size_t)sz);
+    fclose(f);
+    if (!ok) {
+        free(code);
+        return FLANGE_ERR_INVALID_ARG;
+    }
+    FlangeResult res = flange_vk_post_effect_create_spv(vk, code, (size_t)sz, out_handle);
+    free(code);
+    return res;
+}
+
+void flange_vk_post_effect_destroy(FlangeVk *vk, FlangeHandle handle) {
+    if (!vk || !vk->device || handle.index >= FLANGE_VK_MAX_POST_EFFECTS || handle.generation == 0u) {
+        return;
+    }
+    FlangeVkPostEffect *eff = &vk->post.effects[handle.index];
+    if (!eff->alive || eff->generation != handle.generation) {
+        return;
+    }
+    uint32_t retire_frame = flange_vk_defer_retire_frame(vk);
+    for (uint32_t i = 0; i < eff->pass_count; i++) {
+        if (eff->pipelines[i]) {
+            flange_vk_defer_push_pipeline(&vk->defer, retire_frame, eff->pipelines[i]);
+            eff->pipelines[i] = VK_NULL_HANDLE;
+        }
+        if (eff->blend_pipelines[i]) {
+            flange_vk_defer_push_pipeline(&vk->defer, retire_frame, eff->blend_pipelines[i]);
+            eff->blend_pipelines[i] = VK_NULL_HANDLE;
+        }
+    }
+    eff->pass_count = 0;
+    eff->alive = false;
+}
+
+bool flange_vk_post_region_resolve_effect(const FlangeVk *vk, FlangeHandle handle,
+                                          const VkPipeline **out_pipes,
+                                          const VkPipeline **out_blend_pipes,
+                                          uint32_t *out_pass_count) {
+    if (!vk || !out_pipes || !out_blend_pipes || !out_pass_count) {
+        return false;
+    }
+    *out_pipes = NULL;
+    *out_blend_pipes = NULL;
+    *out_pass_count = 0;
+
+    if (handle.index == 0u && handle.generation == 0u) {
+        if (!flange_vk_post_is_active(vk)) {
+            return false;
+        }
+        *out_pipes = vk->post.pipelines;
+        *out_blend_pipes = vk->post.blend_pipelines;
+        *out_pass_count = vk->post.pass_count;
+        return true;
+    }
+
+    if (handle.index >= FLANGE_VK_MAX_POST_EFFECTS) {
+        return false;
+    }
+    const FlangeVkPostEffect *eff = &vk->post.effects[handle.index];
+    if (!eff->alive || eff->generation != handle.generation || eff->pass_count == 0u) {
+        return false;
+    }
+    *out_pipes = eff->pipelines;
+    *out_blend_pipes = eff->blend_pipelines;
+    *out_pass_count = eff->pass_count;
+    return true;
+}
+
+void flange_vk_post_region_record_intermediate(FlangeVk *vk, VkCommandBuffer cmd,
+                                               uint32_t frame_idx, uint32_t region_idx,
+                                               const VkPipeline *pipes, uint32_t pass_count,
+                                               float time_sec, VkExtent2D extent) {
+    if (!vk || region_idx >= FLANGE_VK_MAX_POST_REGIONS || !pipes || pass_count <= 1 ||
+        extent.width == 0 || extent.height == 0) {
+        return;
+    }
+    FlangeVkPost *p = &vk->post;
+    FlangeVkPostRegionTarget *rt = &p->regions[region_idx];
+    if (!rt->ping_img[frame_idx]) {
+        return;
+    }
+
+    VkViewport vp = {
+        .x = 0.0f,
+        .y = 0.0f,
+        .width = (float)extent.width,
+        .height = (float)extent.height,
+        .minDepth = 0.0f,
+        .maxDepth = 1.0f,
+    };
+    VkRect2D scissor = {
+        .offset = { 0, 0 },
+        .extent = extent,
+    };
     PostPushConstants pc = post_build_push_constants(vk, time_sec);
+    pc.viewport_w = (float)extent.width;
+    pc.viewport_h = (float)extent.height;
+
+    for (uint32_t i = 0; i + 1 < pass_count; i++) {
+        VkDescriptorSet src_set = (i % 2u == 0u) ? rt->desc_set[frame_idx] : rt->ping_desc_set[frame_idx];
+        VkImage dst_img         = (i % 2u == 0u) ? rt->ping_img[frame_idx] : rt->target_img[frame_idx];
+        VkImageView dst_view    = (i % 2u == 0u) ? rt->ping_view[frame_idx] : rt->target_view[frame_idx];
+
+        post_transition(cmd, dst_img,
+                        VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                        VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, 0,
+                        VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                        VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
+
+        VkRenderingAttachmentInfo att = {
+            .sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+            .imageView = dst_view,
+            .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+            .loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
+            .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
+        };
+        VkRenderingInfo ri = {
+            .sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
+            .renderArea = { .extent = extent },
+            .layerCount = 1,
+            .colorAttachmentCount = 1,
+            .pColorAttachments = &att,
+        };
+        vkCmdBeginRendering(cmd, &ri);
+        vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pipes[i]);
+        vkCmdSetViewport(cmd, 0, 1, &vp);
+        vkCmdSetScissor(cmd, 0, 1, &scissor);
+        vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                p->pipeline_layout, 0, 1, &src_set, 0, NULL);
+        vkCmdPushConstants(cmd, p->pipeline_layout,
+                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                           0, sizeof(pc), &pc);
+        vkCmdDraw(cmd, 3, 1, 0, 0);
+        vkCmdEndRendering(cmd);
+
+        post_transition(cmd, dst_img,
+                        VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
+                        VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
+                        VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                        VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                        VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT,
+                        VK_ACCESS_2_SHADER_READ_BIT);
+    }
+}
+
+void flange_vk_post_region_draw(FlangeVk *vk, VkCommandBuffer cmd,
+                                uint32_t frame_idx, uint32_t region_idx,
+                                const VkPipeline *blend_pipes, uint32_t pass_count,
+                                float time_sec, VkViewport vp, VkRect2D scissor,
+                                VkExtent2D region_extent) {
+    if (!vk || region_idx >= FLANGE_VK_MAX_POST_REGIONS || !blend_pipes || pass_count == 0) {
+        return;
+    }
+    FlangeVkPost *p = &vk->post;
+    FlangeVkPostRegionTarget *rt = &p->regions[region_idx];
+    uint32_t last_idx = pass_count - 1u;
+    VkPipeline last_pipe = blend_pipes[last_idx];
+    VkDescriptorSet src_set = (last_idx % 2u == 0u) ? rt->desc_set[frame_idx]
+                                                    : rt->ping_desc_set[frame_idx];
+    if (!last_pipe || !src_set) {
+        return;
+    }
+
+    PostPushConstants pc = post_build_push_constants(vk, time_sec);
+    pc.viewport_w = (float)region_extent.width;
+    pc.viewport_h = (float)region_extent.height;
 
     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, last_pipe);
     vkCmdSetViewport(cmd, 0, 1, &vp);
@@ -723,10 +1209,38 @@ void flange_vk_post_destroy(FlangeVk *vk) {
     }
     FlangeVkPost *p = &vk->post;
 
+    for (uint32_t e = 0; e < FLANGE_VK_MAX_POST_EFFECTS; e++) {
+        FlangeVkPostEffect *eff = &p->effects[e];
+        for (uint32_t i = 0; i < FLANGE_VK_MAX_POST_PASSES; i++) {
+            if (eff->pipelines[i]) {
+                vkDestroyPipeline(vk->device, eff->pipelines[i], NULL);
+                eff->pipelines[i] = VK_NULL_HANDLE;
+            }
+            if (eff->blend_pipelines[i]) {
+                vkDestroyPipeline(vk->device, eff->blend_pipelines[i], NULL);
+                eff->blend_pipelines[i] = VK_NULL_HANDLE;
+            }
+        }
+        eff->pass_count = 0;
+        eff->alive = false;
+    }
+    for (uint32_t r = 0; r < FLANGE_VK_MAX_POST_REGIONS; r++) {
+        post_region_destroy_imgs(vk, &p->regions[r], false, false);
+        post_region_destroy_imgs(vk, &p->regions[r], true, false);
+        for (uint32_t i = 0; i < FLANGE_MAX_FRAMES_IN_FLIGHT; i++) {
+            p->regions[r].desc_set[i] = VK_NULL_HANDLE;
+            p->regions[r].ping_desc_set[i] = VK_NULL_HANDLE;
+        }
+    }
+
     for (uint32_t i = 0; i < FLANGE_VK_MAX_POST_PASSES; i++) {
         if (p->pipelines[i]) {
             vkDestroyPipeline(vk->device, p->pipelines[i], NULL);
             p->pipelines[i] = VK_NULL_HANDLE;
+        }
+        if (p->blend_pipelines[i]) {
+            vkDestroyPipeline(vk->device, p->blend_pipelines[i], NULL);
+            p->blend_pipelines[i] = VK_NULL_HANDLE;
         }
     }
     p->pass_count = 0;
@@ -1017,6 +1531,10 @@ static bool blur_ensure_targets(FlangeVk *vk, VkImageView src_view, VkExtent2D s
         b->base_extent.width == src_extent.width &&
         b->base_extent.height == src_extent.height) {
         return true;
+    }
+
+    if (!vk->device_lost) {
+        vkDeviceWaitIdle(vk->device);
     }
 
     for (uint32_t i = 0; i < 2; i++) {

@@ -756,18 +756,9 @@ void flange_vk_text_draw_range(FlangeVk *vk, VkCommandBuffer cmd, uint32_t frame
         count = FLANGE_MAX_GLYPHS - first;
     }
 
-    VkViewport vp = {
-        .x = 0.0f,
-        .y = 0.0f,
-        .width = (float)vk->swapchain_extent.width,
-        .height = (float)vk->swapchain_extent.height,
-        .minDepth = 0.0f,
-        .maxDepth = 1.0f,
-    };
-    VkRect2D scissor = {
-        .offset = { 0, 0 },
-        .extent = vk->swapchain_extent,
-    };
+    VkViewport vp;
+    VkRect2D scissor;
+    flange_vk_get_draw_viewport_scissor(vk, &vp, &scissor);
     float vp_w = 0.0f, vp_h = 0.0f;
     flange_vk_logical_viewport(vk, &vp_w, &vp_h);
     TextPushConstants pc = {

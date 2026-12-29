@@ -22,9 +22,11 @@
 #define FLANGE_VK_QUAD_FLAG_ARC       (1u << 3)
 
 typedef enum FlangeVkDrawCmdKind {
-    FLANGE_VK_CMD_QUADS  = 0,
-    FLANGE_VK_CMD_GLYPHS = 1,
-    FLANGE_VK_CMD_IMAGES = 2,
+    FLANGE_VK_CMD_QUADS             = 0,
+    FLANGE_VK_CMD_GLYPHS            = 1,
+    FLANGE_VK_CMD_IMAGES            = 2,
+    FLANGE_VK_CMD_POST_REGION_BEGIN = 3,
+    FLANGE_VK_CMD_POST_REGION_END   = 4,
 } FlangeVkDrawCmdKind;
 
 typedef struct FlangeVkDrawCmd {
@@ -135,30 +137,56 @@ typedef struct FlangeVkBlur {
     VkPipeline            up_pipeline;
 } FlangeVkBlur;
 
-#define FLANGE_VK_MAX_POST_PASSES 8
+#define FLANGE_VK_MAX_POST_PASSES  8
+#define FLANGE_VK_MAX_POST_EFFECTS 16
+#define FLANGE_VK_MAX_POST_REGIONS 8
+
+typedef struct FlangeVkPostEffect {
+    VkPipeline pipelines[FLANGE_VK_MAX_POST_PASSES];
+    VkPipeline blend_pipelines[FLANGE_VK_MAX_POST_PASSES];
+    uint32_t   pass_count;
+    uint32_t   generation;
+    bool       alive;
+} FlangeVkPostEffect;
+
+typedef struct FlangeVkPostRegionTarget {
+    VkImage         target_img[FLANGE_MAX_FRAMES_IN_FLIGHT];
+    VkDeviceMemory  target_mem[FLANGE_MAX_FRAMES_IN_FLIGHT];
+    VkImageView     target_view[FLANGE_MAX_FRAMES_IN_FLIGHT];
+    VkImage         ping_img[FLANGE_MAX_FRAMES_IN_FLIGHT];
+    VkDeviceMemory  ping_mem[FLANGE_MAX_FRAMES_IN_FLIGHT];
+    VkImageView     ping_view[FLANGE_MAX_FRAMES_IN_FLIGHT];
+    VkExtent2D      target_extent;
+    VkExtent2D      ping_extent;
+    VkDescriptorSet desc_set[FLANGE_MAX_FRAMES_IN_FLIGHT];
+    VkDescriptorSet ping_desc_set[FLANGE_MAX_FRAMES_IN_FLIGHT];
+} FlangeVkPostRegionTarget;
 
 typedef struct FlangeVkPost {
-    bool                  active;
-    VkImage               target_img[FLANGE_MAX_FRAMES_IN_FLIGHT];
-    VkDeviceMemory        target_mem[FLANGE_MAX_FRAMES_IN_FLIGHT];
-    VkImageView           target_view[FLANGE_MAX_FRAMES_IN_FLIGHT];
-    VkImage               ping_img[FLANGE_MAX_FRAMES_IN_FLIGHT];
-    VkDeviceMemory        ping_mem[FLANGE_MAX_FRAMES_IN_FLIGHT];
-    VkImageView           ping_view[FLANGE_MAX_FRAMES_IN_FLIGHT];
-    VkExtent2D            target_extent;
-    VkExtent2D            ping_extent;
-    VkSampler             sampler;
-    VkDescriptorSetLayout desc_layout;
-    VkDescriptorPool      desc_pool;
-    VkDescriptorSet       desc_set[FLANGE_MAX_FRAMES_IN_FLIGHT];
-    VkDescriptorSet       ping_desc_set[FLANGE_MAX_FRAMES_IN_FLIGHT];
-    VkPipelineLayout      pipeline_layout;
-    VkPipeline            pipelines[FLANGE_VK_MAX_POST_PASSES];
-    uint32_t              pass_count;
-    uint32_t             *frag_spv;
-    size_t                frag_spv_bytes;
-    FlangePostUniforms    uniforms;
-    FlangeVkBlur          blur;
+    bool                       active;
+    VkImage                    target_img[FLANGE_MAX_FRAMES_IN_FLIGHT];
+    VkDeviceMemory             target_mem[FLANGE_MAX_FRAMES_IN_FLIGHT];
+    VkImageView                target_view[FLANGE_MAX_FRAMES_IN_FLIGHT];
+    VkImage                    ping_img[FLANGE_MAX_FRAMES_IN_FLIGHT];
+    VkDeviceMemory             ping_mem[FLANGE_MAX_FRAMES_IN_FLIGHT];
+    VkImageView                ping_view[FLANGE_MAX_FRAMES_IN_FLIGHT];
+    VkExtent2D                 target_extent;
+    VkExtent2D                 ping_extent;
+    VkSampler                  sampler;
+    VkDescriptorSetLayout      desc_layout;
+    VkDescriptorPool           desc_pool;
+    VkDescriptorSet            desc_set[FLANGE_MAX_FRAMES_IN_FLIGHT];
+    VkDescriptorSet            ping_desc_set[FLANGE_MAX_FRAMES_IN_FLIGHT];
+    VkPipelineLayout           pipeline_layout;
+    VkPipeline                 pipelines[FLANGE_VK_MAX_POST_PASSES];
+    VkPipeline                 blend_pipelines[FLANGE_VK_MAX_POST_PASSES];
+    uint32_t                   pass_count;
+    FlangeVkPostEffect         effects[FLANGE_VK_MAX_POST_EFFECTS];
+    FlangeVkPostRegionTarget   regions[FLANGE_VK_MAX_POST_REGIONS];
+    uint32_t                  *frag_spv;
+    size_t                     frag_spv_bytes;
+    FlangePostUniforms         uniforms;
+    FlangeVkBlur               blur;
 } FlangeVkPost;
 
 typedef struct FlangeVkRetiredSwapchain {
@@ -199,6 +227,10 @@ typedef struct FlangeVk {
     bool             swapchain_supports_transfer_src;
     bool             has_swapchain_maintenance1;
     bool             swapchain_dirty;
+
+    bool             use_viewport_override;
+    VkViewport       override_viewport;
+    VkRect2D         override_scissor;
 
     VkInstance       instance;
     VkSurfaceKHR     surface;
@@ -337,11 +369,63 @@ uint32_t     flange_vk_post_pass_count(const FlangeVk *vk);
 FlangeResult flange_vk_post_set_shader_file(FlangeVk *vk, const char *spv_path);
 void         flange_vk_post_clear_shader(FlangeVk *vk);
 FlangeResult flange_vk_post_set_uniforms(FlangeVk *vk, const FlangePostUniforms *uniforms);
+static inline void flange_vk_get_draw_viewport_scissor(const FlangeVk *vk,
+                                                       VkViewport *out_vp,
+                                                       VkRect2D *out_scissor) {
+    if (vk->use_viewport_override) {
+        *out_vp = vk->override_viewport;
+        *out_scissor = vk->override_scissor;
+        return;
+    }
+    *out_vp = (VkViewport){
+        .x = 0.0f,
+        .y = 0.0f,
+        .width = (float)vk->swapchain_extent.width,
+        .height = (float)vk->swapchain_extent.height,
+        .minDepth = 0.0f,
+        .maxDepth = 1.0f,
+    };
+    *out_scissor = (VkRect2D){
+        .offset = { 0, 0 },
+        .extent = vk->swapchain_extent,
+    };
+}
+
 FlangeResult flange_vk_post_ensure_target(FlangeVk *vk);
+FlangeResult flange_vk_post_ensure_target_extent(FlangeVk *vk, VkExtent2D extent);
 void         flange_vk_post_record_intermediate_passes(FlangeVk *vk, VkCommandBuffer cmd,
                                                        uint32_t frame_idx, float time_sec);
+void         flange_vk_post_record_intermediate_passes_extent(FlangeVk *vk, VkCommandBuffer cmd,
+                                                              uint32_t frame_idx, float time_sec,
+                                                              VkExtent2D extent);
 void         flange_vk_post_draw(FlangeVk *vk, VkCommandBuffer cmd, uint32_t frame_idx,
                                  float time_sec);
+void         flange_vk_post_draw_rect(FlangeVk *vk, VkCommandBuffer cmd, uint32_t frame_idx,
+                                      float time_sec, VkViewport vp, VkRect2D scissor,
+                                      VkExtent2D region_extent, bool use_blend);
+
+FlangeResult flange_vk_post_effect_create_spv(FlangeVk *vk, const uint32_t *spv_code,
+                                              size_t spv_bytes, FlangeHandle *out_handle);
+FlangeResult flange_vk_post_effect_add_pass_spv(FlangeVk *vk, FlangeHandle handle,
+                                                const uint32_t *spv_code, size_t spv_bytes);
+FlangeResult flange_vk_post_effect_create_file(FlangeVk *vk, const char *spv_path,
+                                               FlangeHandle *out_handle);
+void         flange_vk_post_effect_destroy(FlangeVk *vk, FlangeHandle handle);
+bool         flange_vk_post_region_resolve_effect(const FlangeVk *vk, FlangeHandle handle,
+                                                  const VkPipeline **out_pipes,
+                                                  const VkPipeline **out_blend_pipes,
+                                                  uint32_t *out_pass_count);
+FlangeResult flange_vk_post_region_ensure_target(FlangeVk *vk, uint32_t region_idx,
+                                                 VkExtent2D extent, bool need_ping);
+void         flange_vk_post_region_record_intermediate(FlangeVk *vk, VkCommandBuffer cmd,
+                                                       uint32_t frame_idx, uint32_t region_idx,
+                                                       const VkPipeline *pipes, uint32_t pass_count,
+                                                       float time_sec, VkExtent2D extent);
+void         flange_vk_post_region_draw(FlangeVk *vk, VkCommandBuffer cmd,
+                                        uint32_t frame_idx, uint32_t region_idx,
+                                        const VkPipeline *blend_pipes, uint32_t pass_count,
+                                        float time_sec, VkViewport vp, VkRect2D scissor,
+                                        VkExtent2D region_extent);
 
 FlangeResult flange_vk_post_set_blur(FlangeVk *vk, bool enabled, float offset);
 bool         flange_vk_post_blur_is_active(const FlangeVk *vk);

@@ -105,9 +105,11 @@ typedef struct {
 #define FLANGE_QUAD_FLAG_ARC       (1u << 3)
 
 typedef enum {
-    FLANGE_DRAW_CMD_QUADS  = 0,
-    FLANGE_DRAW_CMD_GLYPHS = 1,
-    FLANGE_DRAW_CMD_IMAGES = 2,
+    FLANGE_DRAW_CMD_QUADS             = 0,
+    FLANGE_DRAW_CMD_GLYPHS            = 1,
+    FLANGE_DRAW_CMD_IMAGES            = 2,
+    FLANGE_DRAW_CMD_POST_REGION_BEGIN = 3, /* bounds = regiao logica; image_handle = efeito ({0,0} = global) */
+    FLANGE_DRAW_CMD_POST_REGION_END   = 4,
 } FlangeDrawCmdKind;
 
 typedef struct {
@@ -243,6 +245,18 @@ FlangeResult flange_post_add_shader_spv(FlangeContext *ctx,
 uint32_t     flange_post_pass_count(const FlangeContext *ctx);
 FlangeResult flange_post_set_shader_file(FlangeContext *ctx, const char *spv_path);
 void flange_post_clear_shader(FlangeContext *ctx);
+FlangeResult flange_post_effect_create_spv(FlangeContext *ctx,
+                                           const uint32_t *spv_code,
+                                           size_t spv_bytes,
+                                           FlangeHandle *out_handle);
+FlangeResult flange_post_effect_add_pass_spv(FlangeContext *ctx,
+                                             FlangeHandle handle,
+                                             const uint32_t *spv_code,
+                                             size_t spv_bytes);
+FlangeResult flange_post_effect_create_file(FlangeContext *ctx,
+                                            const char *spv_path,
+                                            FlangeHandle *out_handle);
+void flange_post_effect_destroy(FlangeContext *ctx, FlangeHandle handle);
 FlangeResult flange_post_set_blur(FlangeContext *ctx, bool enabled, float offset);
 
 typedef struct {
