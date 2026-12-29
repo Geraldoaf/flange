@@ -787,39 +787,42 @@ void flange_vk_post_draw(FlangeVk *vk, VkCommandBuffer cmd, uint32_t frame_idx,
                              vk->swapchain_extent, false);
 }
 
-static void post_region_destroy_imgs(FlangeVk *vk, FlangeVkPostRegionTarget *rt,
-                                     bool is_ping, bool defer) {
-    uint32_t retire_frame = flange_vk_defer_retire_frame(vk);
+static void post_region_destroy_img_slot(FlangeVk *vk, FlangeVkPostRegionTarget *rt,
+                                         uint32_t slot, bool is_ping, bool defer) {
     VkImage *imgs = is_ping ? rt->ping_img : rt->target_img;
     VkImageView *views = is_ping ? rt->ping_view : rt->target_view;
     VkDeviceMemory *mems = is_ping ? rt->ping_mem : rt->target_mem;
-    for (uint32_t i = 0; i < FLANGE_MAX_FRAMES_IN_FLIGHT; i++) {
-        if (!imgs[i] && !views[i] && !mems[i]) {
-            continue;
-        }
+    VkExtent2D *extents = is_ping ? rt->ping_extent : rt->target_extent;
+
+    if (imgs[slot] || views[slot] || mems[slot]) {
         if (defer) {
-            flange_vk_defer_push_image(&vk->defer, retire_frame, imgs[i], views[i], mems[i]);
+            flange_vk_defer_push_image(&vk->defer, flange_vk_defer_retire_frame(vk),
+                                       imgs[slot], views[slot], mems[slot]);
         } else {
-            if (views[i]) vkDestroyImageView(vk->device, views[i], NULL);
-            if (imgs[i]) vkDestroyImage(vk->device, imgs[i], NULL);
-            if (mems[i]) vkFreeMemory(vk->device, mems[i], NULL);
+            if (views[slot]) vkDestroyImageView(vk->device, views[slot], NULL);
+            if (imgs[slot]) vkDestroyImage(vk->device, imgs[slot], NULL);
+            if (mems[slot]) vkFreeMemory(vk->device, mems[slot], NULL);
         }
-        views[i] = VK_NULL_HANDLE;
-        imgs[i] = VK_NULL_HANDLE;
-        mems[i] = VK_NULL_HANDLE;
+        views[slot] = VK_NULL_HANDLE;
+        imgs[slot] = VK_NULL_HANDLE;
+        mems[slot] = VK_NULL_HANDLE;
     }
-    if (is_ping) {
-        rt->ping_extent = (VkExtent2D){ 0, 0 };
-    } else {
-        rt->target_extent = (VkExtent2D){ 0, 0 };
+    extents[slot] = (VkExtent2D){ 0, 0 };
+}
+
+static void post_region_destroy_imgs(FlangeVk *vk, FlangeVkPostRegionTarget *rt,
+                                     bool is_ping, bool defer) {
+    for (uint32_t i = 0; i < FLANGE_MAX_FRAMES_IN_FLIGHT; i++) {
+        post_region_destroy_img_slot(vk, rt, i, is_ping, defer);
     }
 }
 
-static bool post_region_alloc_imgs(FlangeVk *vk, FlangeVkPostRegionTarget *rt,
-                                   VkExtent2D extent, bool is_ping) {
+static bool post_region_alloc_img_slot(FlangeVk *vk, FlangeVkPostRegionTarget *rt,
+                                       uint32_t slot, VkExtent2D extent, bool is_ping) {
     VkImage *imgs = is_ping ? rt->ping_img : rt->target_img;
     VkImageView *views = is_ping ? rt->ping_view : rt->target_view;
     VkDeviceMemory *mems = is_ping ? rt->ping_mem : rt->target_mem;
+    VkExtent2D *extents = is_ping ? rt->ping_extent : rt->target_extent;
     VkDescriptorSet *sets = is_ping ? rt->ping_desc_set : rt->desc_set;
 
     VkImageCreateInfo ici = {
@@ -836,70 +839,66 @@ static bool post_region_alloc_imgs(FlangeVk *vk, FlangeVkPostRegionTarget *rt,
         .initialLayout = VK_IMAGE_LAYOUT_UNDEFINED,
     };
 
-    for (uint32_t i = 0; i < FLANGE_MAX_FRAMES_IN_FLIGHT; i++) {
-        if (vkCreateImage(vk->device, &ici, NULL, &imgs[i]) != VK_SUCCESS) {
-            post_region_destroy_imgs(vk, rt, is_ping, false);
-            return false;
-        }
-        VkMemoryRequirements req;
-        vkGetImageMemoryRequirements(vk->device, imgs[i], &req);
-        uint32_t mem_idx = 0;
-        if (!flange_vk_find_memory_type(vk->physical_device, req.memoryTypeBits,
-                                        VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &mem_idx)) {
-            post_region_destroy_imgs(vk, rt, is_ping, false);
-            return false;
-        }
-        VkMemoryAllocateInfo mai = {
-            .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
-            .allocationSize = req.size,
-            .memoryTypeIndex = mem_idx,
-        };
-        if (vkAllocateMemory(vk->device, &mai, NULL, &mems[i]) != VK_SUCCESS ||
-            vkBindImageMemory(vk->device, imgs[i], mems[i], 0) != VK_SUCCESS) {
-            post_region_destroy_imgs(vk, rt, is_ping, false);
-            return false;
-        }
-        VkImageViewCreateInfo ivci = {
-            .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
-            .image = imgs[i],
-            .viewType = VK_IMAGE_VIEW_TYPE_2D,
-            .format = vk->swapchain_format,
-            .subresourceRange = {
-                .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
-                .levelCount = 1,
-                .layerCount = 1,
-            },
-        };
-        if (vkCreateImageView(vk->device, &ivci, NULL, &views[i]) != VK_SUCCESS) {
-            post_region_destroy_imgs(vk, rt, is_ping, false);
-            return false;
-        }
-        VkDescriptorImageInfo dii = {
-            .sampler = vk->post.sampler,
-            .imageView = views[i],
-            .imageLayout = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
-        };
-        VkWriteDescriptorSet write = {
-            .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
-            .dstSet = sets[i],
-            .dstBinding = 0,
-            .descriptorCount = 1,
-            .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
-            .pImageInfo = &dii,
-        };
-        vkUpdateDescriptorSets(vk->device, 1, &write, 0, NULL);
+    if (vkCreateImage(vk->device, &ici, NULL, &imgs[slot]) != VK_SUCCESS) {
+        post_region_destroy_img_slot(vk, rt, slot, is_ping, false);
+        return false;
     }
-    if (is_ping) {
-        rt->ping_extent = extent;
-    } else {
-        rt->target_extent = extent;
+    VkMemoryRequirements req;
+    vkGetImageMemoryRequirements(vk->device, imgs[slot], &req);
+    uint32_t mem_idx = 0;
+    if (!flange_vk_find_memory_type(vk->physical_device, req.memoryTypeBits,
+                                    VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT, &mem_idx)) {
+        post_region_destroy_img_slot(vk, rt, slot, is_ping, false);
+        return false;
     }
+    VkMemoryAllocateInfo mai = {
+        .sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO,
+        .allocationSize = req.size,
+        .memoryTypeIndex = mem_idx,
+    };
+    if (vkAllocateMemory(vk->device, &mai, NULL, &mems[slot]) != VK_SUCCESS ||
+        vkBindImageMemory(vk->device, imgs[slot], mems[slot], 0) != VK_SUCCESS) {
+        post_region_destroy_img_slot(vk, rt, slot, is_ping, false);
+        return false;
+    }
+    VkImageViewCreateInfo ivci = {
+        .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO,
+        .image = imgs[slot],
+        .viewType = VK_IMAGE_VIEW_TYPE_2D,
+        .format = vk->swapchain_format,
+        .subresourceRange = {
+            .aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+            .levelCount = 1,
+            .layerCount = 1,
+        },
+    };
+    if (vkCreateImageView(vk->device, &ivci, NULL, &views[slot]) != VK_SUCCESS) {
+        post_region_destroy_img_slot(vk, rt, slot, is_ping, false);
+        return false;
+    }
+    VkDescriptorImageInfo dii = {
+        .sampler = vk->post.sampler,
+        .imageView = views[slot],
+        .imageLayout = VK_IMAGE_LAYOUT_READ_ONLY_OPTIMAL,
+    };
+    VkWriteDescriptorSet write = {
+        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+        .dstSet = sets[slot],
+        .dstBinding = 0,
+        .descriptorCount = 1,
+        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+        .pImageInfo = &dii,
+    };
+    vkUpdateDescriptorSets(vk->device, 1, &write, 0, NULL);
+    extents[slot] = extent;
     return true;
 }
 
-FlangeResult flange_vk_post_region_ensure_target(FlangeVk *vk, uint32_t region_idx,
-                                                 VkExtent2D extent, bool need_ping) {
-    if (!vk || region_idx >= FLANGE_VK_MAX_POST_REGIONS ||
+FlangeResult flange_vk_post_region_ensure_target(FlangeVk *vk, uint32_t frame_idx,
+                                                 uint32_t region_idx, VkExtent2D extent,
+                                                 bool need_ping) {
+    if (!vk || frame_idx >= FLANGE_MAX_FRAMES_IN_FLIGHT ||
+        region_idx >= FLANGE_VK_MAX_POST_REGIONS ||
         extent.width == 0 || extent.height == 0) {
         return FLANGE_ERR_INVALID_ARG;
     }
@@ -907,19 +906,19 @@ FlangeResult flange_vk_post_region_ensure_target(FlangeVk *vk, uint32_t region_i
         return FLANGE_ERR_VULKAN_INIT;
     }
     FlangeVkPostRegionTarget *rt = &vk->post.regions[region_idx];
-    if (!rt->target_img[0] ||
-        rt->target_extent.width != extent.width ||
-        rt->target_extent.height != extent.height) {
-        post_region_destroy_imgs(vk, rt, false, true);
-        if (!post_region_alloc_imgs(vk, rt, extent, false)) {
+    if (!rt->target_img[frame_idx] ||
+        rt->target_extent[frame_idx].width != extent.width ||
+        rt->target_extent[frame_idx].height != extent.height) {
+        post_region_destroy_img_slot(vk, rt, frame_idx, false, true);
+        if (!post_region_alloc_img_slot(vk, rt, frame_idx, extent, false)) {
             return FLANGE_ERR_VULKAN_INIT;
         }
     }
-    if (need_ping && (!rt->ping_img[0] ||
-                      rt->ping_extent.width != extent.width ||
-                      rt->ping_extent.height != extent.height)) {
-        post_region_destroy_imgs(vk, rt, true, true);
-        if (!post_region_alloc_imgs(vk, rt, extent, true)) {
+    if (need_ping && (!rt->ping_img[frame_idx] ||
+                      rt->ping_extent[frame_idx].width != extent.width ||
+                      rt->ping_extent[frame_idx].height != extent.height)) {
+        post_region_destroy_img_slot(vk, rt, frame_idx, true, true);
+        if (!post_region_alloc_img_slot(vk, rt, frame_idx, extent, true)) {
             return FLANGE_ERR_VULKAN_INIT;
         }
     }

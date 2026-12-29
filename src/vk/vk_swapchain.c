@@ -655,6 +655,7 @@ FlangeResult flange_vk_draw_frame_ordered(FlangeVk *vk, const FlangeFrameDesc *f
         float scale_x = (logical_w > 0.0f) ? ((float)vk->swapchain_extent.width / logical_w) : 1.0f;
         float scale_y = (logical_h > 0.0f) ? ((float)vk->swapchain_extent.height / logical_h) : 1.0f;
         uint32_t region_idx = 0;
+        bool post_ts_written = false;
 
         for (uint32_t i = 0; i < cmd_count; i++) {
             const FlangeVkDrawCmd *dc = &cmds[i];
@@ -715,7 +716,7 @@ FlangeResult flange_vk_draw_frame_ordered(FlangeVk *vk, const FlangeFrameDesc *f
                 VkExtent2D reg_ext = { (uint32_t)(px1 - px0), (uint32_t)(py1 - py0) };
                 uint32_t cur_region = region_idx++;
 
-                if (flange_vk_post_region_ensure_target(vk, cur_region, reg_ext, eff_passes > 1) != FLANGE_OK ||
+                if (flange_vk_post_region_ensure_target(vk, f, cur_region, reg_ext, eff_passes > 1) != FLANGE_OK ||
                     vk->post.regions[cur_region].target_img[f] == VK_NULL_HANDLE) {
                     i = end_i;
                     continue;
@@ -829,10 +830,15 @@ FlangeResult flange_vk_draw_frame_ordered(FlangeVk *vk, const FlangeFrameDesc *f
                     .offset = { px0, py0 },
                     .extent = reg_ext,
                 };
-                record_ts(vk, cmd, f, 6, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT);
+                if (!post_ts_written) {
+                    record_ts(vk, cmd, f, 6, VK_PIPELINE_STAGE_2_TOP_OF_PIPE_BIT);
+                }
                 flange_vk_post_region_draw(vk, cmd, f, cur_region, eff_blend_pipes, eff_passes,
                                            time_sec, dst_vp, dst_scissor, reg_ext);
-                record_ts(vk, cmd, f, 7, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
+                if (!post_ts_written) {
+                    record_ts(vk, cmd, f, 7, VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT);
+                    post_ts_written = true;
+                }
 
                 i = end_i;
             }

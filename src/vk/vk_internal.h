@@ -156,8 +156,8 @@ typedef struct FlangeVkPostRegionTarget {
     VkImage         ping_img[FLANGE_MAX_FRAMES_IN_FLIGHT];
     VkDeviceMemory  ping_mem[FLANGE_MAX_FRAMES_IN_FLIGHT];
     VkImageView     ping_view[FLANGE_MAX_FRAMES_IN_FLIGHT];
-    VkExtent2D      target_extent;
-    VkExtent2D      ping_extent;
+    VkExtent2D      target_extent[FLANGE_MAX_FRAMES_IN_FLIGHT];
+    VkExtent2D      ping_extent[FLANGE_MAX_FRAMES_IN_FLIGHT];
     VkDescriptorSet desc_set[FLANGE_MAX_FRAMES_IN_FLIGHT];
     VkDescriptorSet ping_desc_set[FLANGE_MAX_FRAMES_IN_FLIGHT];
 } FlangeVkPostRegionTarget;
@@ -415,8 +415,9 @@ bool         flange_vk_post_region_resolve_effect(const FlangeVk *vk, FlangeHand
                                                   const VkPipeline **out_pipes,
                                                   const VkPipeline **out_blend_pipes,
                                                   uint32_t *out_pass_count);
-FlangeResult flange_vk_post_region_ensure_target(FlangeVk *vk, uint32_t region_idx,
-                                                 VkExtent2D extent, bool need_ping);
+FlangeResult flange_vk_post_region_ensure_target(FlangeVk *vk, uint32_t frame_idx,
+                                                 uint32_t region_idx, VkExtent2D extent,
+                                                 bool need_ping);
 void         flange_vk_post_region_record_intermediate(FlangeVk *vk, VkCommandBuffer cmd,
                                                        uint32_t frame_idx, uint32_t region_idx,
                                                        const VkPipeline *pipes, uint32_t pass_count,

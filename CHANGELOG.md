@@ -5,6 +5,12 @@ All notable changes to `libflange` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.5] - 2026-12-28
+
+### Fixed
+- Per-frame-in-flight regional post-processing target and ping-pong tracking (`target_extent[FLANGE_MAX_FRAMES_IN_FLIGHT]`, `ping_extent[FLANGE_MAX_FRAMES_IN_FLIGHT]`, `flange_vk_post_region_ensure_target(vk, frame_idx, ...)`) so resizing a post region only reallocates and updates the current frame's image and descriptor set without touching in-flight frames.
+- Guarded GPU timestamp query writes (`post_ts_written`) in multi-region post-processing frames so query slots 6/7 are written at most once per frame.
+
 ## [0.1.4] - 2026-12-28
 
 ### Added
